@@ -33,7 +33,7 @@ struct inst_object {
 };
 
 struct material_quad {
-	sg_pipeline pip;
+	struct pipeline_cache pip;
 	sg_buffer inst;
 	int submit_n;
 	struct transient_buffer *tb;
@@ -93,7 +93,7 @@ lmateraial_quad_draw_(lua_State *L, int ex) {
 	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
 	memcpy(uniform.framesize, rt->framesize, sizeof(uniform.framesize));
 	
-	sg_apply_pipeline(m->pip);
+	sg_apply_pipeline(util_pipeline_cache_get(L, &m->pip, rt));
 	sg_apply_uniforms(UB_vs_params, &(sg_range){ &uniform, sizeof(vs_params_t) });
 	if (ex) {
 		sg_apply_bindings(&m->bind->bindings);
@@ -140,7 +140,15 @@ init_pipeline(struct material_quad *p) {
 			[ATTR_colorquad_c].format = SG_VERTEXFORMAT_UBYTE4N,
         },
     };
-	p->pip = util_make_pipeline(&desc, colorquad_shader_desc, "colorquad-pipeline", 1);
+	sg_shader shd = util_make_shader(colorquad_shader_desc, "colorquad-pipeline");
+	util_pipeline_cache_init(&p->pip, &desc, shd, "colorquad-pipeline", 1, 1);
+}
+
+static int
+lmateraial_quad_release(lua_State *L) {
+	struct material_quad *m = (struct material_quad *)lua_touserdata(L, 1);
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static int
@@ -166,6 +174,7 @@ lnew_material_quad(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_QUAD")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmateraial_quad_release },
 			{ "submit", lmateraial_quad_submit },
 			{ "draw", DRAWFUNC(lmateraial_quad_draw) },
 			{ "reset", lmateraial_quad_reset },

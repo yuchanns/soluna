@@ -7,14 +7,15 @@
 #include "material_util.h"
 
 struct material_blit {
-	sg_pipeline pip;
+	struct pipeline_cache pip;
 	struct render_bindings *bind;
 };
 
 static int
 lmaterial_blit_draw(lua_State *L) {
 	struct material_blit *m = (struct material_blit *)luaL_checkudata(L, 1, "SOLUNA_MATERIAL_BLIT");
-	sg_apply_pipeline(m->pip);
+	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
+	sg_apply_pipeline(util_pipeline_cache_get(L, &m->pip, rt));
 	sg_apply_bindings(&m->bind->bindings);
 	sg_draw(0, 4, 1);
 	return 0;
@@ -25,7 +26,15 @@ init_pipeline(struct material_blit *p) {
 	sg_pipeline_desc desc = {
 		.layout.buffers[0].step_func = SG_VERTEXSTEP_PER_VERTEX,
 	};
-	p->pip = util_make_pipeline(&desc, blit_shader_desc, "blit-pipeline", 0);
+	sg_shader shd = util_make_shader(blit_shader_desc, "blit-pipeline");
+	util_pipeline_cache_init(&p->pip, &desc, shd, "blit-pipeline", 0, 1);
+}
+
+static int
+lmaterial_blit_release(lua_State *L) {
+	struct material_blit *m = (struct material_blit *)lua_touserdata(L, 1);
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static int
@@ -43,6 +52,7 @@ lnew_material_blit(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_BLIT")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmaterial_blit_release },
 			{ "draw", lmaterial_blit_draw },
 			{ "reset", lmaterial_blit_reset },
 			{ NULL, NULL },

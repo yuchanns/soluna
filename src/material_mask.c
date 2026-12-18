@@ -34,7 +34,7 @@ struct mask {
 };
 
 struct material_mask {
-	sg_pipeline pip;
+	struct pipeline_cache pip;
 	sg_buffer inst;
 	int submit_n;
 	struct transient_buffer *tb;
@@ -101,7 +101,7 @@ lmaterial_mask_draw_(lua_State *L, int ex) {
 	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
 	memcpy(uniform.framesize, rt->framesize, sizeof(uniform.framesize));
 
-	sg_apply_pipeline(m->pip);
+	sg_apply_pipeline(util_pipeline_cache_get(L, &m->pip, rt));
 	sg_apply_uniforms(UB_vs_params, &(sg_range){ &uniform, sizeof(vs_params_t) });
 	
 	if (ex) {
@@ -151,7 +151,15 @@ init_pipeline(struct material_mask *p) {
 			[ATTR_maskquad_v].format = SG_VERTEXFORMAT_UINT,
         },
     };
-	p->pip = util_make_pipeline(&desc, maskquad_shader_desc, "mask-pipeline", 1);
+	sg_shader shd = util_make_shader(maskquad_shader_desc, "mask-pipeline");
+	util_pipeline_cache_init(&p->pip, &desc, shd, "mask-pipeline", 1, 1);
+}
+
+static int
+lmaterial_mask_release(lua_State *L) {
+	struct material_mask *m = (struct material_mask *)lua_touserdata(L, 1);
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static int
@@ -182,6 +190,7 @@ lnew_material_mask(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_MASK")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmaterial_mask_release },
 			{ "submit", lmaterial_mask_submit },
 			{ "draw", DRAWFUNC(lmaterial_mask_draw) },
 			{ "reset", lmaterial_mask_reset },

@@ -1,0 +1,4 @@
+entry : target_test.lua
+width : 320
+height : 240
+sprite_max : 10

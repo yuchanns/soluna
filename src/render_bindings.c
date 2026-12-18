@@ -18,6 +18,19 @@ lbindings_set_base(lua_State *L) {
 	return 0;
 }
 
+static void
+bindings_keep_ref(lua_State *L, int bind_idx, int key, int val_idx) {
+	if (lua_getiuservalue(L, bind_idx, 1) != LUA_TTABLE) {
+		lua_pop(L, 1);
+		lua_createtable(L, 0, 4);
+		lua_pushvalue(L, -1);
+		lua_setiuservalue(L, bind_idx, 1);
+	}
+	lua_pushvalue(L, val_idx);
+	lua_rawseti(L, -2, key);
+	lua_pop(L, 1);
+}
+
 static int
 lbindings_set_vb(lua_State *L) {
 	sg_bindings *b = get_bindings(L);
@@ -25,6 +38,7 @@ lbindings_set_vb(lua_State *L) {
 	if (index < 0 || index >= SG_MAX_VERTEXBUFFER_BINDSLOTS)
 		return luaL_error(L, "Invalid vbuffer slot %d", index);
 	luaL_checkudata(L, 3, "SOKOL_BUFFER");
+	bindings_keep_ref(L, 1, 1 + index, 3);
 	lua_settop(L, 3);
 	lua_pushlightuserdata(L, &b->vertex_buffers[index]);
 	lua_call(L, 1, 0);
@@ -45,6 +59,7 @@ static int
 lbindings_set_ib(lua_State *L) {
 	sg_bindings *b = get_bindings(L);
 	luaL_checkudata(L, 2, "SOKOL_BUFFER");
+	bindings_keep_ref(L, 1, 100, 2);
 	lua_settop(L, 2);
 	lua_pushlightuserdata(L, &b->index_buffer);
 	lua_call(L, 1, 0);
@@ -65,6 +80,7 @@ lbindings_set_view(lua_State *L) {
 	if (index < 0 || index >= SG_MAX_VIEW_BINDSLOTS)
 		return luaL_error(L, "Invalid view slot %d", index);
 	struct view *v = luaL_checkudata(L, 3, "SOKOL_VIEW");
+	bindings_keep_ref(L, 1, 200 + index, 3);
 	b->views[index] = v->view;
 	return 0;
 }
@@ -76,6 +92,7 @@ lbindings_set_sampler(lua_State *L) {
 	if (index < 0 || index >= SG_MAX_SAMPLER_BINDSLOTS)
 		return luaL_error(L, "Invalid sampler slot %d", index);
 	luaL_checkudata(L, 3, "SOKOL_SAMPLER");
+	bindings_keep_ref(L, 1, 300 + index, 3);
 	lua_settop(L, 3);
 	lua_pushlightuserdata(L, &b->samplers[index]);
 	lua_call(L, 1, 0);
@@ -125,7 +142,9 @@ lview_release(lua_State *L) {
 	struct view *v = (struct view *)lua_touserdata(L, 1);
 	if (v->type != VIEW_TYPE_INVALID) {
 		v->type = VIEW_TYPE_INVALID;
-		sg_destroy_view(v->view);
+		if (sg_isvalid()) {
+			sg_destroy_view(v->view);
+		}
 	}
 	return 0;
 }
@@ -145,15 +164,14 @@ lview_new(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	struct sg_view_desc desc;
 	memset(&desc, 0 , sizeof(desc));
-	struct view *v = NULL;
+	// uv 1: label, uv 2: backing image/buffer
+	struct view *v = (struct view *)lua_newuserdatauv(L, sizeof(*v), 2);
+	int ud_idx = lua_gettop(L);
 	if (lua_getfield(L, 1, "label") == LUA_TSTRING) {
-		v = (struct view *)lua_newuserdatauv(L, sizeof(*v), 1);
-		lua_insert(L, -2);
 		desc.label = lua_tostring(L, -1);
-		lua_setiuservalue(L, 1, 1);
+		lua_setiuservalue(L, ud_idx, 1);
 	} else {
 		lua_pop(L, 1);
-		v = (struct view *)lua_newuserdatauv(L, sizeof(*v), 0);
 	}
 	v->type = VIEW_TYPE_INVALID;
 	if (lua_getfield(L, 1, "texture") == LUA_TUSERDATA) {
@@ -161,6 +179,8 @@ lview_new(lua_State *L) {
 		v->type = VIEW_TYPE_TEXTURE;
 		// image
 		luaL_checkudata(L, -1, "SOKOL_IMAGE");
+		lua_pushvalue(L, -1);
+		lua_setiuservalue(L, ud_idx, 2);
 		lua_pushlightuserdata(L, &desc.texture.image);
 		lua_call(L, 1, 0);
 	} else {
@@ -170,6 +190,8 @@ lview_new(lua_State *L) {
 		check_view_type(L, v);
 		v->type = VIEW_TYPE_STORAGE;
 		luaL_checkudata(L, -1, "SOKOL_BUFFER");
+		lua_pushvalue(L, -1);
+		lua_setiuservalue(L, ud_idx, 2);
 		lua_pushlightuserdata(L, &desc.storage_buffer.buffer);
 		lua_call(L, 1, 0);
 	} else {
@@ -179,6 +201,8 @@ lview_new(lua_State *L) {
 		check_view_type(L, v);
 		v->type = VIEW_TYPE_COLOR_ATTACHMENT;
 		luaL_checkudata(L, -1, "SOKOL_IMAGE");
+		lua_pushvalue(L, -1);
+		lua_setiuservalue(L, ud_idx, 2);
 		lua_pushlightuserdata(L, &desc.color_attachment.image);
 		lua_call(L, 1, 0);
 	} else {
@@ -188,6 +212,8 @@ lview_new(lua_State *L) {
 		check_view_type(L, v);
 		v->type = VIEW_TYPE_DEPTH_STENCIL_ATTACHMENT;
 		luaL_checkudata(L, -1, "SOKOL_IMAGE");
+		lua_pushvalue(L, -1);
+		lua_setiuservalue(L, ud_idx, 2);
 		lua_pushlightuserdata(L, &desc.depth_stencil_attachment.image);
 		lua_call(L, 1, 0);
 	} else {
@@ -196,6 +222,12 @@ lview_new(lua_State *L) {
 	if (v->type == VIEW_TYPE_INVALID)
 		return luaL_error(L, "No view type");
 	v->view = sg_make_view(&desc);
+	if (sg_query_view_state(v->view) != SG_RESOURCESTATE_VALID) {
+		int vtype = v->type;
+		sg_destroy_view(v->view);
+		v->type = VIEW_TYPE_INVALID;
+		return luaL_error(L, "Failed to create %s view", view_type_string(vtype));
+	}
 	if (luaL_newmetatable(L, "SOKOL_VIEW")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
@@ -215,7 +247,7 @@ lview_new(lua_State *L) {
 
 int
 lbindings_new(lua_State *L) {
-	struct render_bindings *b = (struct render_bindings *)lua_newuserdatauv(L, sizeof(*b), 0);
+	struct render_bindings *b = (struct render_bindings *)lua_newuserdatauv(L, sizeof(*b), 1);
 	memset(b, 0, sizeof(*b));
 	if (luaL_newmetatable(L, "SOKOL_BINDINGS")) {
 		luaL_Reg l[] = {

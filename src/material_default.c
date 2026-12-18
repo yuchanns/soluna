@@ -24,9 +24,9 @@ struct inst_object {
 };
 
 struct material_default {
-	sg_pipeline pip;
-	sg_pipeline premultiplied;
-	sg_pipeline noalpha;
+	struct pipeline_cache pip;
+	struct pipeline_cache premultiplied;
+	struct pipeline_cache noalpha;
 	sg_buffer inst;
 	int submit_n;
 	struct transient_buffer *tb;
@@ -90,11 +90,13 @@ lmaterial_default_draw_(lua_State *L, int ex) {
 	int sprite_index = prim->sprite - 1;
 	struct sprite_rect *r = &m->bank->rect[sprite_index];
 
+	struct pipeline_cache *pc;
 	if (r->flags & SPRITE_FLAG_SOLID) {
-		sg_apply_pipeline(m->noalpha);
+		pc = &m->noalpha;
 	} else {
-		sg_apply_pipeline((r->flags & SPRITE_FLAG_PREMULTIPLIED) ? m->premultiplied : m->pip);
+		pc = (r->flags & SPRITE_FLAG_PREMULTIPLIED) ? &m->premultiplied : &m->pip;
 	}
+	sg_apply_pipeline(util_pipeline_cache_get(L, pc, rt));
 	sg_apply_uniforms(UB_vs_params, &(sg_range){ &uniform, sizeof(vs_params_t) });
 	
 	if (ex) {
@@ -132,11 +134,19 @@ init_pipeline(struct material_default *p) {
 			[ATTR_texquad_v].format = SG_VERTEXFORMAT_UINT,
         },
 	};
-	p->pip = util_make_pipeline(&desc, texquad_shader_desc, "default-pipeline", 1);
-	desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
-	p->premultiplied = sg_make_pipeline(&desc);
-	desc.colors[0].blend.enabled = false;
-	p->noalpha = util_make_pipeline(&desc, texquad_shader_desc, "default-pipeline-noalpha", 0);
+	sg_shader shd = util_make_shader(texquad_shader_desc, "default-pipeline");
+	util_pipeline_cache_init(&p->pip, &desc, shd, "default-pipeline", 1, 1);
+	util_pipeline_cache_init(&p->premultiplied, &desc, shd, "default-pipeline-premul", 2, 0);
+	util_pipeline_cache_init(&p->noalpha, &desc, shd, "default-pipeline-noalpha", 0, 0);
+}
+
+static int
+lmaterial_default_release(lua_State *L) {
+	struct material_default *m = (struct material_default *)lua_touserdata(L, 1);
+	util_pipeline_cache_destroy(&m->noalpha);
+	util_pipeline_cache_destroy(&m->premultiplied);
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static int
@@ -167,6 +177,7 @@ lnew_material_default(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_DEFAULT")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmaterial_default_release },
 			{ "submit", lmaterial_default_submit },
 			{ "draw", DRAWFUNC(lmaterial_default_draw) },
 			{ "reset", lmaterial_default_reset },

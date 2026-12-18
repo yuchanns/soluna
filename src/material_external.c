@@ -33,8 +33,9 @@ struct material_external {
 	int item_uniform_slot;
 	int texture_view_slot;
 	int submit_n;
-	sg_pipeline pip;
-	sg_pipeline premultiplied;
+	int has_premul;
+	struct pipeline_cache pip;
+	struct pipeline_cache premultiplied;
 	sg_buffer inst;
 	struct transient_buffer *tb;
 	struct render_bindings *bind;
@@ -154,9 +155,9 @@ lmaterial_external_draw_(lua_State *L, int ex) {
 		m->bind->bindings.views[m->texture_view_slot] = tv->view;
 	}
 	struct draw_primitive_external *ext = (struct draw_primitive_external *)&prim[1];
-	int premultiplied = ext->sprite >= 0
+	int premultiplied = m->has_premul && ext->sprite >= 0 && m->bank != NULL
 		&& (m->bank->rect[ext->sprite].flags & SPRITE_FLAG_PREMULTIPLIED);
-	sg_apply_pipeline(premultiplied ? m->premultiplied : m->pip);
+	sg_apply_pipeline(util_pipeline_cache_get(L, premultiplied ? &m->premultiplied : &m->pip, rt));
 	if (m->uniform_slot >= 0) {
 		float uniform[8] = {
 			rt->framesize[0],
@@ -280,13 +281,32 @@ init_pipeline(lua_State *L, struct material_external *m, int material_index, int
 		label = lua_tostring(L, -1);
 	}
 	lua_pop(L, 1);
-	int blend = optboolean_field(L, material_index, "blend", 1);
-	m->pip = util_make_pipeline(&desc, shader.shader_desc, label != NULL ? label : "external-material-pipeline", blend);
-	m->premultiplied = m->pip;
-	if (blend) {
-		desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
-		m->premultiplied = sg_make_pipeline(&desc);
+	if (label == NULL) {
+		label = "external-material-pipeline";
 	}
+	int is_depth_only = (desc.colors[0].pixel_format == SG_PIXELFORMAT_NONE);
+	int is_mrt = (!is_depth_only && desc.color_count > 1);
+	int default_blend = (is_depth_only || is_mrt) ? 0 : 1;
+	int blend = is_depth_only ? 0 : optboolean_field(L, material_index, "blend", default_blend);
+	int custom_blend = desc.colors[0].blend.enabled ? 1 : 0;
+	sg_shader shd = util_make_shader(shader.shader_desc, label);
+	util_pipeline_cache_init(&m->pip, &desc, shd, label, blend, 1);
+	m->has_premul = 0;
+	if (!is_depth_only && !is_mrt && blend && !custom_blend) {
+		m->has_premul = 1;
+		util_pipeline_cache_init(&m->premultiplied, &desc, shd, label, 2, 0);
+	}
+}
+
+static int
+lmaterial_external_release(lua_State *L) {
+	struct material_external *m = (struct material_external *)lua_touserdata(L, 1);
+	if (m->has_premul) {
+		util_pipeline_cache_destroy(&m->premultiplied);
+		m->has_premul = 0;
+	}
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static void
@@ -350,6 +370,7 @@ lnew_material_external(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_EXTERNAL")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmaterial_external_release },
 			{ "reset", lmaterial_external_reset },
 			{ "submit", lmaterial_external_submit },
 			{ "draw", DRAWFUNC(lmaterial_external_draw) },

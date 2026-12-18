@@ -2,7 +2,7 @@ local image = require "soluna.image"
 local spritemgr = require "soluna.spritemgr"
 local spritebundle = require "soluna.spritebundle"
 
-global setmetatable, ipairs, pairs, assert, type
+global setmetatable, ipairs, pairs, assert, type, table
 
 local sprite_bank
 local packed_n = 0
@@ -104,15 +104,28 @@ function S.write(id, filename)
 	img:write(filename)
 end
 
-function S.target(w, h, opaque)
-	local texid = target_texid - 1
-	assert(texid >= packed_n, "Too many textures")
-	target_texid = texid
+function S.target(w, h, opaque, count)
+	local n = count or 1
+	assert(w > 0 and w <= 0xffff and h > 0 and h < 0xffff, "Invalid target size")
+	local next_texid = target_texid - n
+	assert(next_texid >= packed_n, "Too many textures")
+	assert(sprite_bank:remain() >= n, "Too many sprites")
 	local flags = spritemgr.RT | spritemgr.PREMULTIPLIED
 	if opaque then
 		flags = flags | spritemgr.SOLID
 	end
-	return sprite_bank:add(w, h, 0, 0, flags, target_texid), target_texid
+	if count == nil then
+		target_texid = next_texid
+		return sprite_bank:add(w, h, 0, 0, flags, target_texid), target_texid
+	end
+	local sprites = table.create(n)
+	local texids = table.create(n)
+	for i = 1, n do
+		target_texid = target_texid - 1
+		sprites[i] = sprite_bank:add(w, h, 0, 0, flags, target_texid)
+		texids[i] = target_texid
+	end
+	return sprites, texids
 end
 
 function S.preload(filename, content, w, h)

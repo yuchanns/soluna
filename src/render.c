@@ -4,6 +4,9 @@
 #include <stdint.h>
 
 #include "sokol/sokol_gfx.h"
+#if defined(__EMSCRIPTEN__)
+#include <webgpu/webgpu.h>
+#endif
 #include "texquad.glsl.h"
 #include "srbuffer.h"
 #include "sprite_submit.h"
@@ -314,6 +317,18 @@ limage_ref(lua_State *L) {
 }
 
 static int
+limage_release(lua_State *L) {
+	struct image *p = (struct image *)lua_touserdata(L, 1);
+	if (p->img.id != SG_INVALID_ID) {
+		if (sg_isvalid()) {
+			sg_destroy_image(p->img);
+		}
+		p->img.id = SG_INVALID_ID;
+	}
+	return 0;
+}
+
+static int
 limage(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	sg_image_desc img = { .usage.copy_dst = true };
@@ -341,24 +356,26 @@ limage(lua_State *L) {
 	lua_pop(L, 1);
 	if (lua_getfield(L, 1, "color_attachment") == LUA_TBOOLEAN && lua_toboolean(L, -1)) {
 		img.pixel_format = 0;
+		img.sample_count = 1;
 		img.usage.color_attachment = 1;
 		img.usage.copy_dst = 0;
 	}
 	lua_pop(L, 1);
 	if (lua_getfield(L, 1, "depth_stencil_attachment") == LUA_TBOOLEAN && lua_toboolean(L, -1)) {
-		img.pixel_format = 0;
+		img.pixel_format = SG_PIXELFORMAT_DEPTH;
+		img.sample_count = 1;
 		img.usage.depth_stencil_attachment = 1;
 		img.usage.copy_dst = 0;
+		pixel_size = 0;
 	}
 	lua_pop(L, 1);
-	// todo: call sg_destroy_image at the end
-	// todo: type, render_target, num_slices, num_mipmaps, pixel_format, etc
 	struct image * p = (struct image *)lua_newuserdatauv(L, sizeof(*p), 0);
 	memset(p, 0, sizeof(*p));
 	if (luaL_newmetatable(L, "SOKOL_IMAGE")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
 			{ "__call", limage_ref },
+			{ "__gc", limage_release },
 			{ "update", limage_update },
 			{ NULL, NULL },
 		};
@@ -370,6 +387,11 @@ limage(lua_State *L) {
 	lua_setmetatable(L, -2);
 	p->usage = img.usage;
 	p->img = sg_make_image(&img);
+	if (sg_query_image_state(p->img) != SG_RESOURCESTATE_VALID) {
+		sg_destroy_image(p->img);
+		p->img.id = SG_INVALID_ID;
+		return luaL_error(L, "Failed to create image (%dx%d)", img.width, img.height);
+	}
 	p->pixel_size = pixel_size;
 	p->width = img.width;
 	p->height = img.height;
@@ -634,6 +656,36 @@ ltransient_index_buffer(lua_State *L) {
 	return ltransient_buffer_(L, 1);
 }
 
+int
+render_max_color_attachments(void) {
+	int n = sg_query_limits().max_color_attachments;
+	if (n > SG_MAX_COLOR_ATTACHMENTS) {
+		n = SG_MAX_COLOR_ATTACHMENTS;
+	}
+#if defined(__EMSCRIPTEN__)
+	WGPUDevice dev = (WGPUDevice)sg_wgpu_device();
+	if (dev != NULL) {
+		WGPULimits lim;
+		memset(&lim, 0, sizeof(lim));
+		wgpuDeviceGetLimits(dev, &lim);
+		if (lim.maxColorAttachmentBytesPerSample > 0) {
+			// WebGPU charges 8 bytes/sample for default RGBA8/BGRA8 color attachments.
+			int by_bytes = (int)(lim.maxColorAttachmentBytesPerSample / 8);
+			if (by_bytes < n) {
+				n = by_bytes;
+			}
+		}
+	}
+#endif
+	return n;
+}
+
+static int
+lmax_color_attachments(lua_State *L) {
+	lua_pushinteger(L, render_max_color_attachments());
+	return 1;
+}
+
 int lbindings_new(lua_State *L);
 int lview_new(lua_State *L);
 int ltexture_view_new(lua_State *L);
@@ -649,6 +701,7 @@ luaopen_render(lua_State *L) {
 		{ "draw", ldraw },
 		{ "srbuffer", lsrbuffer },
 		{ "buffer_size", lbuffer_size },
+		{ "max_color_attachments", lmax_color_attachments },
 		{ "bindings", lbindings_new },
 		{ "view", lview_new },
 		{ "transient_buffer", ltransient_buffer },

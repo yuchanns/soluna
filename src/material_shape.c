@@ -32,7 +32,8 @@ struct instance {
 };
 
 struct material_shape {
-	sg_pipeline pipeline;
+	struct pipeline_cache pipeline;
+	int has_pipeline;
 	sg_buffer vertices, instances;
 	struct render_bindings *bind;
 	struct transient_buffer *tb;
@@ -123,7 +124,9 @@ init_buffers(lua_State *L, struct material_shape *m) {
 			[ATTR_shape_coverage] = { .buffer_index = 1, .format = SG_VERTEXFORMAT_FLOAT },
 		},
 	};
-	m->pipeline = util_make_pipeline(&desc, shape_shader_desc, "shape-pipeline", 1);
+	sg_shader shd = util_make_shader(shape_shader_desc, "shape-pipeline");
+	util_pipeline_cache_init(&m->pipeline, &desc, shd, "shape-pipeline", 1, 1);
+	m->has_pipeline = 1;
 }
 
 static int
@@ -214,7 +217,7 @@ ldraw_(lua_State *L, int ex) {
 	vs_params_t vs = {0};
 	memcpy(vs.framesize, rt->framesize, sizeof(vs.framesize));
 	vs.expand = 1.0f / rt->dpi_scale;
-	sg_apply_pipeline(m->pipeline);
+	sg_apply_pipeline(util_pipeline_cache_get(L, &m->pipeline, rt));
 	sg_apply_uniforms(UB_vs_params, &SG_RANGE(vs));
 	if (ex)
 		sg_apply_bindings(&m->bind->bindings);
@@ -252,6 +255,16 @@ ldraw_ex(lua_State *L) {
 }
 
 static int
+lrelease(lua_State *L) {
+	struct material_shape *m = lua_touserdata(L, 1);
+	if (m->has_pipeline) {
+		util_pipeline_cache_destroy(&m->pipeline);
+		m->has_pipeline = 0;
+	}
+	return 0;
+}
+
+static int
 lnew_material_shape(lua_State *L) {
 	lua_Integer max_shape = luaL_checkinteger(L, 1);
 	lua_Integer max_vertex = luaL_checkinteger(L, 2);
@@ -261,6 +274,7 @@ lnew_material_shape(lua_State *L) {
 	if (max_shape <= 0 || max_shape >= INT_MAX || (size_t)max_shape >= (SIZE_MAX - sizeof(struct material_shape)) / sizeof(int))
 		return luaL_error(L, "Invalid shape capacity");
 	struct material_shape *m = lua_newuserdatauv(L, sizeof(*m) + (max_shape + 1) * sizeof(int), UV_BUFFERS);
+	m->has_pipeline = 0;
 	m->max_shape = max_shape;
 	m->max_vertex = max_vertex;
 	m->count = m->uploaded = m->first[0] = 0;
@@ -271,6 +285,7 @@ lnew_material_shape(lua_State *L) {
 	lua_setiuservalue(L, -2, UV_PENDING);
 	if (luaL_newmetatable(L, MATERIAL_TYPE)) {
 		luaL_Reg methods[] = {
+			{ "__gc", lrelease },
 			{ "load", lload },
 			{ "reset", lreset },
 			{ "submit", lsubmit },

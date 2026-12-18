@@ -38,7 +38,7 @@ struct inst_object {
 };
 
 struct material_text {
-	sg_pipeline pip;
+	struct pipeline_cache pip;
 	sg_buffer inst;
 	int submit_n;
 	struct transient_buffer *tb;
@@ -132,7 +132,7 @@ lmateraial_text_draw_(lua_State *L, int ex) {
 	memcpy(uniform.framesize, rt->framesize, sizeof(uniform.framesize));
 
 	int i;
-	sg_apply_pipeline(m->pip);
+	sg_apply_pipeline(util_pipeline_cache_get(L, &m->pip, rt));
 	
 	int count = -1;
 	uint32_t color = 0;
@@ -176,7 +176,15 @@ init_pipeline(struct material_text *p) {
 			[ATTR_texquad_v].format = SG_VERTEXFORMAT_UINT,
         },
     };
-	p->pip = util_make_pipeline(&desc, texquad_shader_desc, "text-pipeline", 1);
+	sg_shader shd = util_make_shader(texquad_shader_desc, "text-pipeline");
+	util_pipeline_cache_init(&p->pip, &desc, shd, "text-pipeline", 1, 1);
+}
+
+static int
+lmateraial_text_release(lua_State *L) {
+	struct material_text *m = (struct material_text *)lua_touserdata(L, 1);
+	util_pipeline_cache_destroy(&m->pip);
+	return 0;
 }
 
 static int
@@ -215,6 +223,7 @@ lnew_material_text_normal(lua_State *L) {
 	if (luaL_newmetatable(L, "SOLUNA_MATERIAL_TEXT")) {
 		luaL_Reg l[] = {
 			{ "__index", NULL },
+			{ "__gc", lmateraial_text_release },
 			{ "submit", lmateraial_text_submit },
 			{ "draw", DRAWFUNC(lmateraial_text_draw) },
 			{ "reset", lmateraial_text_reset },

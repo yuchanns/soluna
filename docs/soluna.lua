@@ -171,11 +171,36 @@ end
 function soluna.preload(sprites)
 end
 
+---通道加载动作
+---Pass load action.
+---@alias soluna.TargetLoadAction "clear"|"load"|"dontcare"
+
+---表形式 `soluna.target` 描述（支持可选私有深度与多渲染目标 MRT）
+---Table-form descriptor for `soluna.target` (supports optional private depth and MRT).
+---@class soluna.TargetDesc
+---@field width integer 宽度 / Width
+---@field height integer 高度 / Height
+---@field colors? integer 颜色输出数量（1 到后端上限，默认由 `color0..color7` 推导或为 1） / Number of color outputs (1..backend limit; inferred from `color0..color7` or 1)
+---@field color? integer|soluna.TargetLoadAction `color0` 的清屏色或加载动作简写 / Shorthand clear color or load action for `color0`
+---@field color0? integer|soluna.TargetLoadAction 槽 0 清屏色或加载动作 / Slot 0 clear color or load action
+---@field color1? integer|soluna.TargetLoadAction 槽 1 清屏色或加载动作 / Slot 1 clear color or load action
+---@field color2? integer|soluna.TargetLoadAction 槽 2 清屏色或加载动作 / Slot 2 clear color or load action
+---@field color3? integer|soluna.TargetLoadAction 槽 3 清屏色或加载动作 / Slot 3 clear color or load action
+---@field color4? integer|soluna.TargetLoadAction 槽 4 清屏色或加载动作 / Slot 4 clear color or load action
+---@field color5? integer|soluna.TargetLoadAction 槽 5 清屏色或加载动作 / Slot 5 clear color or load action
+---@field color6? integer|soluna.TargetLoadAction 槽 6 清屏色或加载动作 / Slot 6 clear color or load action
+---@field color7? integer|soluna.TargetLoadAction 槽 7 清屏色或加载动作 / Slot 7 clear color or load action
+---@field depth? boolean|number|soluna.TargetLoadAction 是否附加私有深度缓冲；`true` 清到 1.0，数字 `0..1`（含显式 `0`）按指定值清屏，或传加载动作 / Optional private depth buffer (`true` clears to 1.0, number `0..1` clears to that depth, or load action)
+---@field opaque? boolean 是否禁用返回 sprite 在默认材质下的 alpha 混合，默认为 false / Whether to disable alpha blending for returned sprites with the default material; defaults to false
+
 ---创建渲染目标，返回它的渲染通道和用于绘制其内容的 sprite。
----渲染目标在每帧首次进入时清屏，纹理以预乘 alpha 存储颜色。
----Creates a render target and returns its render pass and a sprite for drawing
----its contents. The target is cleared the first time it is entered in a frame,
----and its texture stores colors in premultiplied alpha.
+---渲染目标在每帧首次进入时清屏，纹理以预乘 alpha 存储颜色；同帧再次进入自动保留已绘制的颜色与深度。
+---表形式支持可选私有深度（`depth`）与多颜色输出（`colors`），按槽顺序返回 `pass, sprite0, sprite1, ...`。
+---Creates a render target and returns its render pass and sprite(s) for drawing
+---its contents. The target is cleared the first time it is entered in a frame
+---(and preserves color/depth on same-frame re-entry), and its color textures store
+---premultiplied alpha. The table form adds optional private depth and MRT outputs.
+---@overload fun(desc: soluna.TargetDesc): integer, integer, ...: integer
 ---@param w integer 宽度 / Width
 ---@param h integer 高度 / Height
 ---@param color? integer 清屏颜色，默认为透明 / Clear color; defaults to transparent

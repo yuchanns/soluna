@@ -5,7 +5,7 @@ local embedsource = require "soluna.embedsource"
 local drawmgr = require "soluna.drawmgr"
 local file = require "soluna.file"
 
-global require, assert, pairs, pcall, ipairs, print, load, type, tostring, print_r, table, setmetatable
+global require, assert, pairs, pcall, ipairs, print, load, type, tostring, print_r, table, setmetatable, error, math
 
 local setting = require "soluna".settings()
 local STATE
@@ -196,10 +196,11 @@ local function frame(count)
 	local batch_n = #batch
 	if update_image then update_image() end
 	if new_targets[1] then
-		for _, f in ipairs(new_targets) do
+		local pending = new_targets
+		new_targets = {}
+		for _, f in ipairs(pending) do
 			f()
 		end
-		new_targets = {}
 	end
 	local mgr = STATE.drawmgr
 	mgr:reset()
@@ -241,12 +242,19 @@ local function frame(count)
 			break
 		end
 		mgr:beginpass(from)
+		local draw_ok, draw_err
 		for i = from , to do
 			local mat_id, ptr, n, tex = mgr(i)
 			local mat = materials[mat_id]
-			mat:draw(ptr, n, tex and views[tex+1] or views[mat], pass)
+			draw_ok, draw_err = pcall(mat.draw, mat, ptr, n, tex and views[tex+1] or views[mat], pass)
+			if not draw_ok then
+				break
+			end
 		end
 		mgr:endpass(from)
+		if draw_ok == false then
+			error(draw_err)
+		end
 		from = to + 1
 	end
 	mgr:submit()
@@ -290,6 +298,78 @@ function S.quit()
 	font.shutdown()
 end
 
+local MAX_COLOR_SLOTS <const> = 8
+
+local ALLOWED_LOAD_ACTIONS <const> = {
+	clear = true,
+	load = true,
+	dontcare = true,
+}
+
+local ALLOWED_TARGET_KEYS <const> = {
+	width = true,
+	height = true,
+	colors = true,
+	color = true,
+	depth = true,
+	opaque = true,
+	color0 = true,
+	color1 = true,
+	color2 = true,
+	color3 = true,
+	color4 = true,
+	color5 = true,
+	color6 = true,
+	color7 = true,
+}
+
+local function check_pos_int(v, name)
+	if type(v) ~= "number" or v <= 0 or v ~= math.floor(v) then
+		error("Invalid " .. name .. " (expected positive integer, got " .. tostring(v) .. ")")
+	end
+	return math.floor(v)
+end
+
+local function check_color_action(v, key)
+	if v == nil then
+		return "clear"
+	end
+	local t = type(v)
+	if t == "string" then
+		if not ALLOWED_LOAD_ACTIONS[v] then
+			error("Invalid " .. key .. " load action '" .. v .. "'")
+		end
+		return v
+	elseif t == "number" then
+		if v ~= math.floor(v) then
+			error("Invalid " .. key .. " clear color (expected integer)")
+		end
+		return math.floor(v)
+	end
+	error("Invalid " .. key .. " action")
+end
+
+local function check_depth_action(v)
+	if v == nil or v == false then
+		return nil
+	elseif v == true then
+		return 1.0
+	end
+	local t = type(v)
+	if t == "number" then
+		if not (v >= 0.0 and v <= 1.0) then
+			error("Invalid depth clear value " .. tostring(v) .. " (expected 0..1)")
+		end
+		return v
+	elseif t == "string" then
+		if not ALLOWED_LOAD_ACTIONS[v] then
+			error("Invalid depth load action '" .. v .. "'")
+		end
+		return v
+	end
+	error("Invalid depth option")
+end
+
 local function new_target(id, texid, w, h, color)
 	local img = render.image { width = w, height = h, color_attachment = true }
 	STATE.textures[texid + 1] = img
@@ -306,13 +386,101 @@ local function new_target(id, texid, w, h, color)
 	}
 end
 
-function S.target(w, h, color, opaque)
+local function create_table_target(desc)
+	for k in pairs(desc) do
+		if not ALLOWED_TARGET_KEYS[k] then
+			error("Unknown soluna.target field '" .. tostring(k) .. "'")
+		end
+	end
+	local w = check_pos_int(desc.width, "width")
+	local h = check_pos_int(desc.height, "height")
+	if desc.opaque ~= nil and type(desc.opaque) ~= "boolean" then
+		error("Invalid opaque (expected boolean)")
+	end
+	if desc.color ~= nil and desc.color0 ~= nil then
+		error("Cannot specify both color and color0")
+	end
+
+	local max_colors = STATE.max_color_attachments
+	local colors = desc.colors
+	if colors ~= nil then
+		colors = check_pos_int(colors, "colors")
+	else
+		local highest = 0
+		for i = 0, MAX_COLOR_SLOTS - 1 do
+			if desc["color" .. i] ~= nil then
+				highest = i + 1
+			end
+		end
+		colors = highest > 0 and highest or 1
+	end
+	if colors > max_colors then
+		error("Target colors " .. colors .. " exceeds backend limit " .. max_colors)
+	end
+
+	local color_actions = table.create(colors)
+	for i = 0, colors - 1 do
+		local key = "color" .. i
+		local v = desc[key]
+		if i == 0 and v == nil then
+			v = desc.color
+		end
+		color_actions[i + 1] = check_color_action(v, key)
+	end
+	for i = colors, MAX_COLOR_SLOTS - 1 do
+		local key = "color" .. i
+		if desc[key] ~= nil then
+			error("Action " .. key .. " exceeds target colors " .. colors)
+		end
+	end
+
+	local depth_action = check_depth_action(desc.depth)
 	local loader = ltask.uniqueservice "loader"
-	local sprite, texid = ltask.call(loader, "target", w, h, opaque)
+	local sprites, texids = ltask.call(loader, "target", w, h, desc.opaque, colors)
+	STATE.pass_n = STATE.pass_n + 1
+	local id = STATE.pass_n
+
+	new_targets[#new_targets + 1] = function()
+		local att = table.create(0, colors + (depth_action ~= nil and 1 or 0))
+		local pass_desc = table.create(0, colors + 4)
+		pass_desc.attachment = att
+		pass_desc.width = w
+		pass_desc.height = h
+		for i = 1, colors do
+			local tid = texids[i]
+			local img = render.image { width = w, height = h, color_attachment = true }
+			STATE.textures[tid + 1] = img
+			STATE.views[tid + 1] = render.texture_view {
+				width = w,
+				height = h,
+				view = render.view { texture = img },
+			}
+			local key = "color" .. (i - 1)
+			att[key] = render.view { color_attachment = img }
+			pass_desc[key] = color_actions[i]
+		end
+		if depth_action ~= nil then
+			local dimg = render.image { width = w, height = h, depth_stencil_attachment = true }
+			att.depth_stencil = render.view { depth_stencil_attachment = dimg }
+			pass_desc.depth = depth_action
+		end
+		STATE.pass[id] = STATE.drawmgr:newpass(pass_desc)
+	end
+	return id, table.unpack(sprites, 1, colors)
+end
+
+function S.target(arg1, arg2, arg3, arg4)
+	if type(arg1) == "table" then
+		return create_table_target(arg1)
+	end
+	local w = check_pos_int(arg1, "width")
+	local h = check_pos_int(arg2, "height")
+	local loader = ltask.uniqueservice "loader"
+	local sprite, texid = ltask.call(loader, "target", w, h, arg4)
 	STATE.pass_n = STATE.pass_n + 1
 	local id = STATE.pass_n
 	new_targets[#new_targets + 1] = function()
-		new_target(id, texid, w, h, color)
+		new_target(id, texid, w, h, arg3)
 	end
 	return id, sprite
 end
@@ -368,6 +536,7 @@ local function render_init(arg)
 	sprite_sampler.label = sprite_sampler.label or "texquad-sampler"
 
 	STATE = {
+		max_color_attachments = render.max_color_attachments(),
 		pass = {
 			-- 1. swapchain pass
 			mgr:newpass { color0 = setting.background, swapchain = true },
