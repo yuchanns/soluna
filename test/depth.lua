@@ -1,4 +1,5 @@
 local soluna = require "soluna"
+local matquad = require "ext.material.depth_quad"
 
 soluna.set_window_title "soluna layer depth sample"
 
@@ -32,15 +33,46 @@ local args = ...
 local batch = args.batch
 local callback = {}
 
+local CONE_Y <const> = 250
+local QUAD_Y <const> = 560
+
 local function draw(i, x)
-	batch:layer(2, x, args.height // 2)
+	batch:layer(2, x, CONE_Y)
 	for c = -1, 1 do
 		batch:add(slice[i], c * 40 - 16, -16 - i * 3)
 	end
 	batch:layer()
 end
 
+local function cones(x, y, n)
+	for i = N, 1, -1 do
+		batch:depth((i - 1) / N)
+		batch:layer(2, x, y)
+		for c = -n, n do
+			batch:add(slice[i], c * 40 - 16, -16 - i * 3)
+		end
+		batch:layer()
+		batch:depth()
+	end
+end
+
+local red, yellow, green = 0xd24c40, 0xe0c040, 0x40c060
+
+-- the near (green) quad is drawn first, its depth is relative to batch:depth
+local function quads(x, near)
+	if near then
+		batch:depth(0.8)
+	end
+	batch:add(matquad.quad(x, QUAD_Y + 30, 0.1, 64, green))
+	if near then
+		batch:depth()
+	end
+	batch:add(matquad.quad(x - 30, QUAD_Y, 0.8, 72, red))
+	batch:add(matquad.quad(x + 30, QUAD_Y, 0.3, 72, yellow))
+end
+
 function callback.frame()
+	-- built-in material, top row
 	-- left : back to front, painter's algorithm
 	for i = 1, N do
 		draw(i, 200)
@@ -50,11 +82,16 @@ function callback.frame()
 		draw(i, 512)
 	end
 	-- right : front to back, each slice layer has its own depth
-	for i = N, 1, -1 do
-		batch:depth(i / N)
-		draw(i, 824)
-		batch:depth()
-	end
+	cones(824, CONE_Y, 1)
+
+	-- external material, bottom row
+	-- left : green 0.1 is behind red 0.8 and yellow 0.3
+	quads(200, false)
+	-- middle : a quad at 0.5 cuts through a cone, upper slices stay in front
+	batch:add(matquad.quad(512, QUAD_Y - 20, 0.5, 72, green))
+	cones(512, QUAD_Y + 40, 0)
+	-- right : inside batch:depth(0.8) green is 0.9, in front of both
+	quads(824, true)
 end
 
 return callback

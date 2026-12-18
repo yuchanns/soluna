@@ -2,6 +2,7 @@
 layout(binding=0) uniform vs_params {
 	vec4 framesize;
 	vec2 texsize;
+	float depth;
 };
 
 struct sr_mat {
@@ -72,8 +73,18 @@ out vec4 frag_color;
 void main() {
 	vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1)) - 0.5;
 	vec2 pos = position.xy + corner * sr[int(position.z)].m;
-	gl_Position = vec4(pos * framesize.xy + framesize.zw, position.w, 1.0);
+	// item depth is relative to the current batch:depth
+	gl_Position = vec4(pos * framesize.xy + framesize.zw, position.w + depth, 1.0);
 	frag_color = color;
+}
+@end
+
+@fs fs_quad
+in vec4 frag_color;
+out vec4 out_color;
+
+void main() {
+	out_color = frag_color;
 }
 @end
 
@@ -89,4 +100,5 @@ void main() {
 @end
 
 @program perspective_quad vs fs
+@program depth_quad vs_quad fs_quad
 @program mrt_quad vs_quad fs_mrt

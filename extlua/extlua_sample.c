@@ -226,6 +226,7 @@ struct quad_inst {
 	struct color color;
 };
 
+static int depth_quad_id;
 static int mrt_quad_id;
 
 static material_error
@@ -239,6 +240,14 @@ submit_quad(const struct material_item *item, void *out) {
 	inst->position[3] = payload.depth;
 	inst->color = payload.color;
 	return NULL;
+}
+
+static void
+pipeline_depth_quad(sg_pipeline_desc *desc) {
+	desc->layout.attrs[ATTR_depth_quad_position].format = SG_VERTEXFORMAT_FLOAT4;
+	desc->layout.attrs[ATTR_depth_quad_color].format = SG_VERTEXFORMAT_UBYTE4N;
+	desc->depth.compare = SG_COMPAREFUNC_GREATER_EQUAL;
+	desc->depth.write_enabled = true;
 }
 
 static void
@@ -262,6 +271,18 @@ push_quad(lua_State *L, int id, float depth, int size_index) {
 		.data = &payload,
 	};
 	return material_push(L, id, &item);
+}
+
+static int
+ldepth_quad_set_material_id(lua_State *L) {
+	depth_quad_id = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+// quad(x, y, depth, size, color)
+static int
+ldepth_quad(lua_State *L) {
+	return push_quad(L, depth_quad_id, (float)luaL_checknumber(L, 3), 4);
 }
 
 static int
@@ -290,6 +311,17 @@ open_quad(lua_State *L, const struct material_hook *hooks, lua_CFunction set_id,
 	material_push_hooks(L, hooks);
 	lua_setfield(L, -2, "hooks");
 	return 1;
+}
+
+static int
+luaopen_ext_material_depth_quad(lua_State *L) {
+	static const struct material_hook hooks[] = {
+		{ "shader", { .shader = depth_quad_shader_desc } },
+		{ "pipeline", { .pipeline = pipeline_depth_quad } },
+		{ "submit", { .submit = submit_quad } },
+		{ NULL, { NULL } },
+	};
+	return open_quad(L, hooks, ldepth_quad_set_material_id, ldepth_quad);
 }
 
 static int
@@ -326,6 +358,7 @@ extlua_init(lua_State *L) {
 	luaL_Reg l[] = {
 		{ "ext.foobar", luaopen_foobar },
 		{ "ext.material.perspective_quad", luaopen_ext_material_perspective_quad },
+		{ "ext.material.depth_quad", luaopen_ext_material_depth_quad },
 		{ "ext.material.mrt_quad", luaopen_ext_material_mrt_quad },
 		{ NULL, NULL },
 	};

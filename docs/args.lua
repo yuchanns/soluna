@@ -30,10 +30,11 @@ end
 function batch:layer(scale, rotation, x, y)
 end
 
----打开或关闭深度层，与变换层无关。层内默认材质的绘制都写入这个深度，大的在前。
----需要在设置里打开 `depth`。
+---打开或关闭深度层，与变换层无关。层内默认材质的绘制都写入这个深度，大的在前；
+---外部材质从 uniform 的 `depth`（紧跟 `texsize`）读到它。需要在设置里打开 `depth`。
 ---Opens or closes a depth layer, independent of transform layers. Default
----material draws in it use this depth, larger is nearer. Needs `depth` in settings.
+---material draws in it use this depth, larger is nearer; external materials read
+---it as the uniform `depth` right after `texsize`. Needs `depth` in settings.
 ---@overload fun(self: Batch)
 ---@param depth number 0 到 1 / From 0 to 1
 function batch:depth(depth)

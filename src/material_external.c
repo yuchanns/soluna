@@ -165,6 +165,7 @@ lmaterial_external_draw_(lua_State *L, int ex) {
 			rt->framesize[3],
 			tv ? tv->inv_width : 0,
 			tv ? tv->inv_height : 0,
+			rt->depth,
 		};
 		sg_apply_uniforms(m->uniform_slot, &SG_RANGE(uniform));
 	}
