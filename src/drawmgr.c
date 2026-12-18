@@ -129,7 +129,7 @@ append_draw(lua_State *L, struct drawmgr * d, struct draw_primitive *prim, int p
 			luaL_error(L, "Too many draw");
 		}
 		if (index <= 0) {
-			if (i == prim_n) {
+			if (i + 1 >= prim_n) {
 				luaL_error(L, "Invalid batch stream");
 			}
 			struct draw_primitive_external * ext = (struct draw_primitive_external *)&prim[i+1];

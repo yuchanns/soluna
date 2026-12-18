@@ -25,13 +25,17 @@ void
 util_submit_material(lua_State *L, int batch_n, void *mat, util_submit_func submit) {
 	struct draw_primitive *prim = lua_touserdata(L, 2);
 	int prim_n = luaL_checkinteger(L, 3);
+	if (prim_n <= 0)
+		return;
+	// external layout uses two draw_primitive per item
+	int stride = prim->sprite > 0 ? 1 : 2;
 	int i = 0;
 	for (;;) {
 		int n = prim_n - i;
 		if (n > batch_n) {
 			submit(L, mat, prim, batch_n);
 			i += batch_n;
-			prim += batch_n;
+			prim += batch_n * stride;
 		} else {
 			submit(L, mat, prim, n);
 			i += batch_n;
