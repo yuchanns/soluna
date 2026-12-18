@@ -1,5 +1,6 @@
 local soluna = require "soluna"
 local matquad = require "soluna.material.quad"
+local matmrt = require "ext.material.mrt_quad"
 
 soluna.set_window_title "soluna render target sample"
 
@@ -27,8 +28,10 @@ local rects = soluna.load_sprites {
 	},
 }
 
-local scene_pass, scene = soluna.target(480, 360, 0x203040, true)
-local small_pass, small = soluna.target(160, 120)
+local scene_pass, scene = soluna.target { width = 480, height = 360, color0 = 0x203040, opaque = true }
+local small_pass, small = soluna.target { width = 160, height = 120 }
+-- one draw writes the color into color0 and its inverse into color1
+local mrt_pass, mrt_color, mrt_inverse = soluna.target { width = 160, height = 120, colors = 2, color0 = 0x203040, color1 = 0xdfcfbf }
 
 local args = ...
 local batch = args.batch
@@ -55,7 +58,13 @@ function callback.frame(count)
 	batch:pass(scene_pass)
 	batch:add(rects.checker, 336, 36)
 	shrink()
+	batch:pass(mrt_pass)
+	batch:add(matmrt.quad(60, 60, 72, 0xd24c40))
+	batch:add(matmrt.quad(100, 60, 72, 0x40c060))
 	batch:pass(1)
+	-- top : the two color outputs of the MRT target
+	batch:add(mrt_color, 16, 16)
+	batch:add(mrt_inverse, 192, 16)
 	local y = (args.height - 360) // 2
 	-- left : draw the target as a sprite
 	batch:add(scene, 16, y)

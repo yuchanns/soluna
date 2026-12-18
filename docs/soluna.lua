@@ -171,18 +171,33 @@ end
 function soluna.preload(sprites)
 end
 
----创建渲染目标，返回它的渲染通道和用于绘制其内容的 sprite。
----渲染目标在每帧首次进入时清屏，纹理以预乘 alpha 存储颜色。
----Creates a render target and returns its render pass and a sprite for drawing
----its contents. The target is cleared the first time it is entered in a frame,
----and its texture stores colors in premultiplied alpha.
----@param w integer 宽度 / Width
----@param h integer 高度 / Height
----@param color? integer 清屏颜色，默认为透明 / Clear color; defaults to transparent
----@param opaque? boolean 是否禁用该 sprite 在默认材质下的 alpha 混合，默认为 false / Whether to disable alpha blending for this sprite with the default material; defaults to false.
+---@alias soluna.TargetLoadAction "clear"|"load"|"dontcare"
+
+---@class soluna.TargetDesc
+---@field width integer 宽度 / Width
+---@field height integer 高度 / Height
+---@field colors? integer 颜色输出数量，默认 1 / Number of color outputs; defaults to 1
+---@field color0? integer|soluna.TargetLoadAction 槽 0 清屏色或加载动作，默认透明 / Slot 0 clear color or load action; defaults to transparent
+---@field color1? integer|soluna.TargetLoadAction 槽 1 清屏色或加载动作 / Slot 1 clear color or load action
+---@field color2? integer|soluna.TargetLoadAction 槽 2 清屏色或加载动作 / Slot 2 clear color or load action
+---@field color3? integer|soluna.TargetLoadAction 槽 3 清屏色或加载动作 / Slot 3 clear color or load action
+---@field depth? number 深度清除值，默认 0；需要在设置里打开 `depth` / Depth clear value, defaults to 0; needs `depth` in settings
+---@field opaque? boolean 是否禁用返回 sprite 在默认材质下的 alpha 混合，默认为 false / Whether to disable alpha blending for returned sprites with the default material; defaults to false
+
+---创建渲染目标，返回它的渲染通道和用于绘制各颜色槽的 sprite。
+---每帧首次进入时按 `color*` 处理，同帧再次进入保留已绘制的内容；纹理以预乘 alpha 存储颜色。
+---设置里打开 `depth` 后，屏幕和所有渲染目标都带深度缓冲。
+---内置材质只写一个颜色槽；多颜色目标需要 `color_count` 与 `colors` 相同的外部材质。
+---Creates a render target and returns its render pass and one sprite per color slot.
+---Each slot follows its `color*` action on the first entry of a frame, and
+---keeps its content on re-entry; textures store premultiplied alpha.
+---With `depth` enabled in settings, the screen and every target have a depth buffer.
+---Built-in materials write one color slot; multiple colors need an external
+---material whose `color_count` equals `colors`.
+---@param desc soluna.TargetDesc
 ---@return integer pass 用于 `batch:pass` / For `batch:pass`
----@return integer sprite
-function soluna.target(w, h, color, opaque)
+---@return integer ... 每个颜色槽一个 sprite / One sprite per color slot
+function soluna.target(desc)
 end
 
 ---加载音频定义 bundle

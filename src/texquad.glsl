@@ -2,6 +2,7 @@
 layout(binding=0) uniform vs_params {
 	vec4 framesize;
 	vec2 texsize;
+	float depth;
 };
 
 struct sr_mat {
@@ -26,7 +27,7 @@ void main() {
 	ivec2 off = ivec2(offset >> 16 , offset & 0xffff) - 0x8000;
 	vec2 uv_offset = vec2(u2[gl_VertexIndex & 1] , v2[gl_VertexIndex >> 1]);
 	vec2 pos = ((uv_offset - off) * sr[int(position.z)].m + position.xy) * framesize.xy;
-	gl_Position = vec4(pos + framesize.zw, 0, 1);
+	gl_Position = vec4(pos + framesize.zw, depth, 1);
 	uv = (uv_base + uv_offset) * texsize;
 }
 
@@ -44,4 +45,20 @@ void main() {
 }
 @end
 
+@fs fs_depth
+layout(binding=1) uniform texture2D tex;
+layout(binding=0) uniform sampler smp;
+
+in vec2 uv;
+out vec4 frag_color;
+
+void main() {
+	frag_color = texture(sampler2D(tex,smp), uv);
+	// transparent pixels must not write depth
+	if (frag_color.a == 0.0)
+		discard;
+}
+@end
+
 @program texquad vs fs
+@program texquad_depth vs fs_depth

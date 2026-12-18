@@ -3,3 +3,7 @@ sprite_sampler :
 	max_anisotropy : 0
 	min_filter : nearest
 	mag_filter : nearest
+extlua_entry : extlua_init
+extlua_preload : sample
+extlua_material : mrt_quad
+extlua_material_path : extlua/material/?.lua
