@@ -157,6 +157,13 @@ end
 function soluna.load_sprites(filename)
 end
 
+---按材质名返回已注册的材质 id
+---Returns the registered material id by material name.
+---@param name string 内置材质名或 `extlua_material` 中的名称 / Built-in material name or name listed in `extlua_material`
+---@return integer? id 材质 id，未注册时为 nil / Material id, or nil if not registered
+function soluna.material_id(name)
+end
+
 ---注册静态三角网格，返回的 id 在渲染服务的生命周期内有效。
 ---Registers static meshes for the lifetime of the renderer. See extlua/shape_geo.h.
 ---The whole list is validated before registration. Meshes can be drawn immediately.

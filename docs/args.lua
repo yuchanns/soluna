@@ -14,7 +14,8 @@ local batch = {}
 ---@param sprite soluna.Drawable sprite ID、material userdata 或 packed string / Sprite id, material userdata, or packed string
 ---@param x? number X 坐标，默认 0 / X position, default 0
 ---@param y? number Y 坐标，默认 0 / Y position, default 0
-function batch:add(sprite, x, y)
+---@param matid? integer 仅在 `sprite` 为 sprite ID 时有效，指定使用的材质 id（见 `soluna.material_id`），默认 0 / Only when `sprite` is a sprite id; material id to use (see `soluna.material_id`), default 0
+function batch:add(sprite, x, y, matid)
 end
 
 ---打开或关闭变换层

@@ -1,5 +1,6 @@
 #include <lua.h>
 #include <lauxlib.h>
+#include <limits.h>
 #include <string.h>
 
 #include "sprite_submit.h"
@@ -49,6 +50,29 @@ batch_add_sprite(lua_State *L, struct batch *b) {
 	p->sr = 0;
 	p->sprite = id;
 	b->n = n + 1;
+
+	return p;
+}
+
+// sprite with a material id, in the external layout
+static struct draw_primitive *
+batch_add_sprite_material(lua_State *L, struct batch *b, int matid) {
+	int n = b->n;
+	struct draw_primitive * p = batch_reserve(b->b, n + 2);
+	if (p == NULL)
+		luaL_error(L, "batch_add_sprite : Out of memory, n = %d", n);
+
+	p += n;
+
+	int id = luaL_checkinteger(L, 2);
+	if (id <= 0)
+		luaL_error(L, "Invalid sprite id %d", id);
+
+	memset(p, 0, 2 * sizeof(*p));
+	p->sprite = -matid;
+	struct draw_primitive_external *ext = (struct draw_primitive_external *)(p+1);
+	ext->sprite = id - 1;
+	b->n = n + 2;
 
 	return p;
 }
@@ -112,9 +136,16 @@ lbatch_add(lua_State *L) {
 	struct draw_primitive *p;
 	int n = 1;
 	switch (lua_type(L, 2)) {
-	case LUA_TNUMBER:
-		p = batch_add_sprite(L, b);
+	case LUA_TNUMBER: {
+		lua_Integer matid = luaL_optinteger(L, 5, 0);
+		if (matid == 0)
+			p = batch_add_sprite(L, b);
+		else if (matid > 0 && matid <= INT_MAX)
+			p = batch_add_sprite_material(L, b, (int)matid);
+		else
+			return luaL_error(L, "Invalid material id %I", matid);
 		break;
+	}
 	case LUA_TUSERDATA:
 		p = batch_add_material(L, b);
 		break;

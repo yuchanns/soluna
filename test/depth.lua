@@ -32,6 +32,8 @@ for i = 2, N do
 	assert(slice[i] == slice[1] + i - 1, "slices need consecutive sprite ids")
 end
 
+local nodepth = soluna.material_id "nodepth"
+
 local args = ...
 local batch = args.batch
 local callback = {}
@@ -93,6 +95,11 @@ function callback.frame()
 	cones(512, QUAD_Y + 40, 0)
 	-- right : inside batch:depth(0.8) green is 0.9, in front of both
 	quads(824, true)
+	-- bottom : behind a quad at 0.5, the default material is hidden,
+	-- the nodepth instance of it is not
+	batch:add(matquad.quad(512, 720, 0.5, 48, green))
+	batch:add(slice[1], 472, 704)
+	batch:add(slice[1], 520, 704, nodepth)
 end
 
 return callback

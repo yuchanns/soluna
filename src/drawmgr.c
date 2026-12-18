@@ -88,7 +88,7 @@ append_external_material(struct drawmgr * d, struct draw_primitive *base, int n,
 		}
 		struct draw_primitive_external * ext = (struct draw_primitive_external *)&base[i*2+1];
 		int sprite = ext->sprite;
-		if (sprite >= 0 && (rect[sprite].texid != texid || rect[sprite].flags != flags)) {
+		if (sprite >= d->bank_n || (sprite >= 0 && (rect[sprite].texid != texid || rect[sprite].flags != flags))) {
 			break;
 		}
 	}
@@ -150,6 +150,8 @@ append_draw(lua_State *L, struct drawmgr * d, struct draw_primitive *prim, int p
 			int sprite = ext->sprite;
 			int texid = -1;
 			int flags = 0;
+			if (sprite >= rect_n)
+				luaL_error(L, "Invalid sprite id %d", sprite + 1);
 			if (sprite >= 0) {
 				texid = rect[sprite].texid;
 				flags = rect[sprite].flags;
