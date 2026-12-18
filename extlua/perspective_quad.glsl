@@ -1,8 +1,20 @@
-@vs vs
+@block common_vs
 layout(binding=0) uniform vs_params {
 	vec4 framesize;
 	vec2 texsize;
 };
+
+struct sr_mat {
+	mat2 m;
+};
+
+layout(binding=0) readonly buffer sr_lut {
+	sr_mat sr[];
+};
+@end
+
+@vs vs
+@include_block common_vs
 
 in vec3 pos_h0;
 in vec3 pos_h1;
@@ -16,14 +28,6 @@ in vec4 color;
 out vec3 uvq;
 out vec4 frag_color;
 out flat vec2 tex_scale;
-
-struct sr_mat {
-	mat2 m;
-};
-
-layout(binding=0) readonly buffer sr_lut {
-	sr_mat sr[];
-};
 
 void main() {
 	vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
@@ -58,4 +62,51 @@ void main() {
 }
 @end
 
+@vs vs_stack
+@include_block common_vs
+
+in vec4 position;
+in vec4 uv_rect;
+in vec2 offset;
+in vec4 color;
+
+out vec2 uv;
+out vec4 frag_color;
+out float frag_depth;
+
+void main() {
+	vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
+	vec2 local = uv_rect.zw * corner - offset;
+	vec2 rot = local * sr[int(position.z)].m;
+	vec2 pos = position.xy + vec2(rot.x, rot.y * 0.5);
+	float d = clamp((position.w + rot.y) * 0.0075 + 0.5, 0.05, 0.95);
+	gl_Position = vec4(pos * framesize.xy + framesize.zw, d, 1.0);
+	uv = (uv_rect.xy + uv_rect.zw * corner) * texsize;
+	frag_color = color;
+	frag_depth = d;
+}
+@end
+
+@fs fs_stack
+layout(binding=1) uniform texture2D tex;
+layout(binding=0) uniform sampler smp;
+
+in vec2 uv;
+in vec4 frag_color;
+in float frag_depth;
+layout(location=0) out vec4 out_color;
+layout(location=1) out vec4 out_depth;
+
+void main() {
+	vec4 c = texture(sampler2D(tex, smp), uv) * frag_color;
+	if (c.a < 0.5) {
+		discard;
+	}
+	out_color = c;
+	float g = clamp((frag_depth - 0.08) * 1.15, 0.08, 1.0);
+	out_depth = vec4(g, g, g, 1.0);
+}
+@end
+
 @program perspective_quad vs fs
+@program stack_mrt vs_stack fs_stack

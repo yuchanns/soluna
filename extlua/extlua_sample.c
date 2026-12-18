@@ -81,11 +81,8 @@ set_position_homography(const float pos[PQUAD_CORNER_N][2], struct pquad_inst *i
 }
 
 static struct color
-get_color(lua_State *L, int index) {
-	uint32_t color;
+unpack_color(uint32_t color) {
 	struct color c;
-	lua_getfield(L, index, "color");
-	color = (uint32_t)luaL_optinteger(L, -1, 0xffffffff);
 	if (!(color & 0xff000000)) {
 		color |= 0xff000000;
 	}
@@ -93,6 +90,13 @@ get_color(lua_State *L, int index) {
 	c.channel[1] = (color >> 8) & 0xff;
 	c.channel[2] = color & 0xff;
 	c.channel[3] = (color >> 24) & 0xff;
+	return c;
+}
+
+static struct color
+get_color(lua_State *L, int index) {
+	lua_getfield(L, index, "color");
+	struct color c = unpack_color((uint32_t)luaL_optinteger(L, -1, 0xffffffff));
 	lua_pop(L, 1);
 	return c;
 }
@@ -209,6 +213,111 @@ luaopen_ext_material_perspective_quad(lua_State *L) {
 	return 1;
 }
 
+struct stack_payload {
+	float depth;
+	struct color color;
+	uint32_t pad;
+};
+
+typedef char stack_payload_size_check[sizeof(struct stack_payload) == MATERIAL_DATA_SIZE ? 1 : -1];
+
+struct stack_inst {
+	float position[4];
+	float uv_rect[4];
+	float offset[2];
+	struct color color;
+};
+
+static int stack_material_id = 0;
+
+static material_error
+submit_stack_mrt(const struct material_item *item, void *out) {
+	if (item->sprite < 0) {
+		return "Stack MRT needs a sprite";
+	}
+	const struct stack_payload *payload = (const struct stack_payload *)item->data;
+	struct stack_inst *inst = (struct stack_inst *)out;
+	inst->position[0] = item->x;
+	inst->position[1] = item->y;
+	inst->position[2] = (float)item->transform_index;
+	inst->position[3] = payload->depth;
+	inst->uv_rect[0] = item->rect.u;
+	inst->uv_rect[1] = item->rect.v;
+	inst->uv_rect[2] = item->rect.w;
+	inst->uv_rect[3] = item->rect.h;
+	inst->offset[0] = item->rect.ox;
+	inst->offset[1] = item->rect.oy;
+	inst->color = payload->color;
+	return NULL;
+}
+
+static void
+pipeline_stack_mrt(sg_pipeline_desc *desc) {
+	desc->layout.attrs[ATTR_stack_mrt_position].format = SG_VERTEXFORMAT_FLOAT4;
+	desc->layout.attrs[ATTR_stack_mrt_uv_rect].format = SG_VERTEXFORMAT_FLOAT4;
+	desc->layout.attrs[ATTR_stack_mrt_offset].format = SG_VERTEXFORMAT_FLOAT2;
+	desc->layout.attrs[ATTR_stack_mrt_color].format = SG_VERTEXFORMAT_UBYTE4N;
+	desc->color_count = 2;
+	desc->depth.compare = SG_COMPAREFUNC_GREATER_EQUAL;
+	desc->depth.write_enabled = true;
+}
+
+static const struct material_hook stack_mrt_hooks[] = {
+	{ "shader", { .shader = stack_mrt_shader_desc } },
+	{ "pipeline", { .pipeline = pipeline_stack_mrt } },
+	{ "submit", { .submit = submit_stack_mrt } },
+	{ NULL, { NULL } },
+};
+
+static int
+lset_stack_material_id(lua_State *L) {
+	int id = (int)luaL_checkinteger(L, 1);
+	if (id <= 0) {
+		return luaL_error(L, "Invalid stack MRT material id %d", id);
+	}
+	stack_material_id = id;
+	return 0;
+}
+
+static int
+lstack_mrt_sprite(lua_State *L) {
+	if (stack_material_id <= 0) {
+		return luaL_error(L, "Stack MRT material is not registered");
+	}
+	int sprite = (int)luaL_checkinteger(L, 1) - 1;
+	struct stack_payload payload = {
+		.depth = (float)luaL_optnumber(L, 2, 0.0),
+		.color = unpack_color((uint32_t)luaL_optinteger(L, 5, 0xffffffff)),
+	};
+	struct material_push_item item = {
+		.x = (float)luaL_optnumber(L, 6, 0.0),
+		.y = (float)luaL_optnumber(L, 7, 0.0),
+		.rotation = (float)luaL_optnumber(L, 3, 0.0),
+		.scale = (float)luaL_optnumber(L, 4, 1.0),
+		.sprite = sprite,
+		.data = &payload,
+	};
+	return material_push(L, stack_material_id, &item);
+}
+
+static int
+luaopen_ext_material_stack_mrt(lua_State *L) {
+	luaL_checkversion(L);
+	luaL_Reg l[] = {
+		{ "set_material_id", lset_stack_material_id },
+		{ "sprite", lstack_mrt_sprite },
+		{ "instance_size", NULL },
+		{ "hooks", NULL },
+		{ NULL, NULL },
+	};
+	luaL_newlib(L, l);
+	lua_pushinteger(L, sizeof(struct stack_inst));
+	lua_setfield(L, -2, "instance_size");
+	material_push_hooks(L, stack_mrt_hooks);
+	lua_setfield(L, -2, "hooks");
+	return 1;
+}
+
 static int
 lhello(lua_State *L) {
 	lua_pushstring(L, "Hello World From Sample");
@@ -232,6 +341,7 @@ extlua_init(lua_State *L) {
 	luaL_Reg l[] = {
 		{ "ext.foobar", luaopen_foobar },
 		{ "ext.material.perspective_quad", luaopen_ext_material_perspective_quad },
+		{ "ext.material.stack_mrt", luaopen_ext_material_stack_mrt },
 		{ NULL, NULL },
 	};
 	luaL_newlib(L, l);

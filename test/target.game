@@ -1,4 +1,9 @@
 entry : target.lua
+sprite_max : 16
+extlua_entry : extlua_init
+extlua_preload : sample
+extlua_material : stack_mrt
+extlua_material_path : target/material/?.lua
 sprite_sampler :
 	max_anisotropy : 0
 	min_filter : nearest
