@@ -165,6 +165,7 @@ lmaterial_external_draw_(lua_State *L, int ex) {
 			rt->framesize[3],
 			tv ? tv->inv_width : 0,
 			tv ? tv->inv_height : 0,
+			rt->depth,
 		};
 		sg_apply_uniforms(m->uniform_slot, &SG_RANGE(uniform));
 	}
@@ -280,7 +281,8 @@ init_pipeline(lua_State *L, struct material_external *m, int material_index, int
 		label = lua_tostring(L, -1);
 	}
 	lua_pop(L, 1);
-	int blend = optboolean_field(L, material_index, "blend", 1);
+	int can_blend = desc.color_count <= 1 && !desc.colors[0].blend.enabled;
+	int blend = optboolean_field(L, material_index, "blend", can_blend) && can_blend;
 	m->pip = util_make_pipeline(&desc, shader.shader_desc, label != NULL ? label : "external-material-pipeline", blend);
 	m->premultiplied = m->pip;
 	if (blend) {

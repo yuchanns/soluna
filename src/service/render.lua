@@ -5,7 +5,7 @@ local embedsource = require "soluna.embedsource"
 local drawmgr = require "soluna.drawmgr"
 local file = require "soluna.file"
 
-global require, assert, pairs, pcall, ipairs, print, load, type, tostring, print_r, table, setmetatable
+global require, assert, error, pairs, pcall, ipairs, print, load, type, tostring, print_r, table, setmetatable
 
 local setting = require "soluna".settings()
 local STATE
@@ -21,7 +21,10 @@ end
 
 local function create_materials(ctx)
 	local materials = {}
-	local function load_material(source, chunkname, id)
+	local ids = {}
+	local function load_material(source, chunkname, id, name)
+		assert(ids[name] == nil, "Duplicate material " .. name)
+		ids[name] = id
 		local chunk = assert(load(source, chunkname))
 		local mctx = {
 			id = id,
@@ -46,7 +49,7 @@ local function create_materials(ctx)
 			assert(id < MATERIAL_EXTLUA_BASE)
 			next_id = id + 1
 			local loader = assert(embedsource.material[name])
-			load_material(loader(), "@src/material/" .. name .. ".lua", id)
+			load_material(loader(), "@src/material/" .. name .. ".lua", id, name)
 		end
 	end
 	if setting.extlua_material then
@@ -60,10 +63,10 @@ local function create_materials(ctx)
 			local id = next_id
 			next_id = id + 1
 			local fullname = assert(file.searchpath(name, path))
-			load_material(file.load(fullname), "@" .. fullname, id)
+			load_material(file.load(fullname), "@" .. fullname, id, name)
 		end
 	end
-	return materials
+	return materials, ids
 end
 
 do
@@ -225,7 +228,11 @@ local function frame(count)
 		end
 		for i = from , to do
 			local mat, ptr, n, tex = mgr(i)
-			materials[mat]:submit(ptr, n)
+			local m = materials[mat]
+			if not m then
+				error("Invalid material id " .. mat)
+			end
+			m:submit(ptr, n)
 		end
 		from = to + 1
 	end
@@ -290,31 +297,42 @@ function S.quit()
 	font.shutdown()
 end
 
-local function new_target(id, texid, w, h, color)
-	local img = render.image { width = w, height = h, color_attachment = true }
-	STATE.textures[texid + 1] = img
-	STATE.views[texid + 1] = render.texture_view {
-		width = w,
-		height = h,
-		view = render.view { texture = img },
-	}
-	STATE.pass[id] = STATE.drawmgr:newpass {
-		color0 = color or "clear",
-		attachment = { color0 = render.view { color_attachment = img } },
-		width = w,
-		height = h,
-	}
+local function new_target(id, texid, desc, colors)
+	local w, h = desc.width, desc.height
+	local att = table.create(0, colors + 1)
+	local pass = table.create(0, colors + 4)
+	pass.attachment = att
+	pass.width = w
+	pass.height = h
+	for i = 0, colors - 1 do
+		local tid = texid - i
+		local img = render.image { width = w, height = h, color_attachment = true }
+		STATE.textures[tid + 1] = img
+		STATE.views[tid + 1] = create_texture_view(img, w, h)
+		local key = "color" .. i
+		att[key] = render.view { color_attachment = img }
+		pass[key] = desc[key] or "clear"
+	end
+	if setting.depth then
+		local dimg = render.image { width = w, height = h, depth_stencil_attachment = true }
+		att.depth_stencil = render.view { depth_stencil_attachment = dimg }
+		pass.depth = desc.depth or 0
+	end
+	STATE.pass[id] = STATE.drawmgr:newpass(pass)
 end
 
-function S.target(w, h, color, opaque)
+function S.target(desc)
+	local colors = desc.colors or 1
+	assert(colors >= 1 and colors <= STATE.max_color_attachments, "Invalid target colors")
+	assert(desc.depth == nil or setting.depth, "Target depth needs depth in settings")
 	local loader = ltask.uniqueservice "loader"
-	local sprite, texid = ltask.call(loader, "target", w, h, opaque)
+	local sprites, texid = ltask.call(loader, "target", desc.width, desc.height, desc.opaque, colors)
 	STATE.pass_n = STATE.pass_n + 1
 	local id = STATE.pass_n
 	new_targets[#new_targets + 1] = function()
-		new_target(id, texid, w, h, color)
+		new_target(id, texid, desc, colors)
 	end
-	return id, sprite
+	return id, table.unpack(sprites, 1, colors)
 end
 
 function S.load_sprites(name)
@@ -336,6 +354,10 @@ function S.load_sprites(name)
 	end
 	delay_update_image(imgmems)
 	return spr
+end
+
+function S.material_id(name)
+	return STATE.material_ids[name]
 end
 
 function S.load_shapes(geos)
@@ -363,14 +385,16 @@ local function render_init(arg)
 		storage = render.view { storage = sr_buffer },
 	}
 
+	render.set_depth(setting.depth)
 	local mgr = drawmgr.new(arg.bank_ptr, setting.draw_instance)
 	local sprite_sampler = setting.sprite_sampler
 	sprite_sampler.label = sprite_sampler.label or "texquad-sampler"
 
 	STATE = {
+		max_color_attachments = render.max_color_attachments(),
 		pass = {
 			-- 1. swapchain pass
-			mgr:newpass { color0 = setting.background, swapchain = true },
+			mgr:newpass { color0 = setting.background, swapchain = true, depth = setting.depth and 0 or nil },
 		},
 		pass_n = 1,
 		default_sampler = render.sampler(sprite_sampler),
@@ -383,7 +407,7 @@ local function render_init(arg)
 	STATE.srbuffer_mem = render.srbuffer(setting.srbuffer_size)
 
 	STATE.transient_buffer = render.transient_buffer(setting.transient_buffer, setting.tmpbuffer_size)
-	STATE.materials = create_materials {
+	STATE.materials, STATE.material_ids = create_materials {
 		state = STATE,
 		arg = arg,
 		settings = setting,

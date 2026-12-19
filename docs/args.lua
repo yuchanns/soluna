@@ -14,7 +14,8 @@ local batch = {}
 ---@param sprite soluna.Drawable sprite ID、material userdata 或 packed string / Sprite id, material userdata, or packed string
 ---@param x? number X 坐标，默认 0 / X position, default 0
 ---@param y? number Y 坐标，默认 0 / Y position, default 0
-function batch:add(sprite, x, y)
+---@param matid? integer 仅在 `sprite` 为 sprite ID 时有效，指定使用的材质 id（见 `soluna.material_id`），默认 0 / Only when `sprite` is a sprite id; material id to use (see `soluna.material_id`), default 0
+function batch:add(sprite, x, y, matid)
 end
 
 ---打开或关闭变换层
@@ -28,6 +29,33 @@ end
 ---@param x number X 平移 / X translation
 ---@param y number Y 平移 / Y translation
 function batch:layer(scale, rotation, x, y)
+end
+
+---打开或关闭深度层，与变换层无关。层内默认材质的绘制都写入这个深度，大的在前；
+---外部材质从 uniform 的 `depth`（紧跟 `texsize`）读到它。需要在设置里打开 `depth`。
+---Opens or closes a depth layer, independent of transform layers. Default
+---material draws in it use this depth, larger is nearer; external materials read
+---it as the uniform `depth` right after `texsize`. Needs `depth` in settings.
+---@overload fun(self: Batch)
+---@param depth number 0 到 1 / From 0 to 1
+function batch:depth(depth)
+end
+
+---打开或关闭切片块，用于 sprite stacking。块内只加入第 0 片（sprite id 需连续），
+---关闭时展开成 n 片：第 i 片的 sprite id 加 i，向上抬高 i × rise 屏幕像素。
+---给了 step 且设置里打开了 `depth` 时，第 i 片的深度为外层深度加 i × step，并从上往下画；
+---否则从下往上画。块内只能是带 sprite 的图元，不能切换 pass，不能嵌套。
+---Opens or closes a slices block for sprite stacking. Add only the first slice
+---inside (slice sprite ids must be consecutive); closing it expands n slices:
+---slice i adds i to the sprite id and rises i * rise screen pixels. With step and
+---`depth` in settings, slice i uses the outer depth plus i * step and draws top
+---down; otherwise slices draw bottom up. Only primitives with a sprite are allowed,
+---and the block can't change pass or nest.
+---@overload fun(self: Batch)
+---@param n integer 切片数 / Number of slices
+---@param rise? number 每片抬高的屏幕像素，默认 0 / Screen pixels each slice rises, default 0
+---@param step? number 每片增加的深度，默认 0 / Depth added per slice, default 0
+function batch:slices(n, rise, step)
 end
 
 ---把屏幕点转换到当前 layer 坐标

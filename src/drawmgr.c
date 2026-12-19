@@ -17,6 +17,7 @@ struct draw_element {
 	int n;	// >=0
 	int material;
 	int texture;
+	float depth;
 };
 
 struct draw_pass {
@@ -33,6 +34,7 @@ union draw_union {
 struct drawmgr {
 	struct render_frame frame;
 	struct sprite_bank *bank;
+	struct render_target *current_rt;
 	int cap;
 	int n;
 	int bank_n;
@@ -49,6 +51,9 @@ ldrawmgr_index(lua_State *L) {
 		return 0;
 	}
 	struct draw_element *e = &(d->data[idx].element);
+	if (d->current_rt) {
+		d->current_rt->depth = e->depth;
+	}
 	lua_pushinteger(L, e->material);
 	lua_pushlightuserdata(L, e->base);
 	lua_pushinteger(L, e->n);
@@ -67,12 +72,13 @@ ldrawmgr_reset(lua_State *L) {
 	d->bank_n = d->bank->n;
 	d->last_pass = 0;
 	d->diff_pass = 0;
+	d->current_rt = NULL;
 	d->frame.frame_count++;
 	return 0;
 }
 
 static int
-append_external_material(struct drawmgr * d, struct draw_primitive *base, int n, int matid, int texid, int flags) {
+append_external_material(struct drawmgr * d, struct draw_primitive *base, int n, int matid, int texid, int flags, float depth) {
 	int i;
 	struct sprite_rect * rect = d->bank->rect;
 
@@ -82,7 +88,7 @@ append_external_material(struct drawmgr * d, struct draw_primitive *base, int n,
 		}
 		struct draw_primitive_external * ext = (struct draw_primitive_external *)&base[i*2+1];
 		int sprite = ext->sprite;
-		if (sprite >= 0 && (rect[sprite].texid != texid || rect[sprite].flags != flags)) {
+		if (sprite >= d->bank_n || (sprite >= 0 && (rect[sprite].texid != texid || rect[sprite].flags != flags))) {
 			break;
 		}
 	}
@@ -91,11 +97,12 @@ append_external_material(struct drawmgr * d, struct draw_primitive *base, int n,
 	e->n = i;
 	e->material = -matid;
 	e->texture = texid;
+	e->depth = depth;
 	return i;
 }
 
 static int
-append_default_material(struct drawmgr * d, struct draw_primitive *base, int n, int texid, int flags) {
+append_default_material(struct drawmgr * d, struct draw_primitive *base, int n, int texid, int flags, float depth) {
 	int i;
 	struct sprite_rect * rect = d->bank->rect;
 	int rect_n = d->bank_n;
@@ -113,6 +120,7 @@ append_default_material(struct drawmgr * d, struct draw_primitive *base, int n, 
 	e->n = i;
 	e->material = 0;
 	e->texture = texid;
+	e->depth = depth;
 	return i;
 }
 
@@ -122,32 +130,40 @@ append_draw(lua_State *L, struct drawmgr * d, struct draw_primitive *prim, int p
 	struct sprite_rect *rect = d->bank->rect;
 	int rect_n = d->bank_n;
 	struct draw_primitive *end_ptr = &prim[prim_n];
+	float depth = 0;
 	for (i=0;i<prim_n;) {
 		struct draw_primitive *p = &prim[i];
 		int index = p->sprite;
+		if (index == BATCH_CMD_DEPTH) {
+			memcpy(&depth, &p->x, sizeof(depth));
+			++i;
+			continue;
+		}
 		if (d->n >= d->cap) {
 			luaL_error(L, "Too many draw");
 		}
 		if (index <= 0) {
-			if (i == prim_n) {
+			if (i + 1 >= prim_n) {
 				luaL_error(L, "Invalid batch stream");
 			}
 			struct draw_primitive_external * ext = (struct draw_primitive_external *)&prim[i+1];
 			int sprite = ext->sprite;
 			int texid = -1;
 			int flags = 0;
+			if (sprite >= rect_n)
+				luaL_error(L, "Invalid sprite id %d", sprite + 1);
 			if (sprite >= 0) {
 				texid = rect[sprite].texid;
 				flags = rect[sprite].flags;
 			}
-			i += append_external_material(d, p, (end_ptr - p)/2, index, texid, flags) * 2;
+			i += append_external_material(d, p, (end_ptr - p)/2, index, texid, flags, depth) * 2;
 		} else {
 			--index;
 			if (index >= rect_n)
 				luaL_error(L, "Invalid sprite id %d", index);
 			int texid = rect[index].texid;
 			int flags = rect[index].flags;
-			i += append_default_material(d, p, end_ptr - p, texid, flags);
+			i += append_default_material(d, p, end_ptr - p, texid, flags, depth);
 		}
 	}
 }
@@ -260,6 +276,9 @@ find_swapchain(lua_State *L, struct drawmgr * d) {
 				// rt ... swapchain ... rt
 				return first_swapchain;
 			}
+			if (pass->pass_n < 0) {
+				break;
+			}
 			i += pass->pass_n + 1;
 		}
 		// render target only
@@ -315,8 +334,7 @@ ldrawmgr_sortswapchain(lua_State *L) {
 }
 
 static struct render_target *
-get_rt(lua_State *L, int *last) {
-	struct drawmgr * d = (struct drawmgr *)luaL_checkudata(L, 1, "SOLUNA_DRAWMGR");
+get_rt(lua_State *L, struct drawmgr *d, int *last) {
 	int pass_index = luaL_checkinteger(L, 2) - 1;
 	struct draw_pass *pass = &d->data[pass_index].pass;
 	if (pass_index >= d->n || pass->pass_tag != PASS_TAG)
@@ -333,20 +351,21 @@ get_rt(lua_State *L, int *last) {
 
 int
 ldrawmgr_passbegin(lua_State *L) {
-	struct render_target * p = get_rt(L, NULL);
+	struct drawmgr * d = (struct drawmgr *)luaL_checkudata(L, 1, "SOLUNA_DRAWMGR");
+	struct render_target * p = get_rt(L, d, NULL);
+	p->depth = 0;
+	d->current_rt = p;
 	if (p->frame_count == p->frame->frame_count) {
 		// not the first time in current frame
 		if (!p->swapchain) {
-			int i;
-			int load_action[SG_MAX_COLOR_ATTACHMENTS];
-			for (i = 0; i < SG_MAX_COLOR_ATTACHMENTS; i++) {
-				load_action[i] = p->pass.action.colors[i].load_action;
-				p->pass.action.colors[i].load_action = SG_LOADACTION_LOAD;
+			sg_pass pass = p->pass;
+			for (int i = 0; i < p->color_count; i++) {
+				pass.action.colors[i].load_action = SG_LOADACTION_LOAD;
 			}
-			sg_begin_pass(&p->pass);
-			for (i = 0; i < SG_MAX_COLOR_ATTACHMENTS; i++) {
-				p->pass.action.colors[i].load_action = load_action[i];
+			if (p->has_depth) {
+				pass.action.depth.load_action = SG_LOADACTION_LOAD;
 			}
+			sg_begin_pass(&pass);
 			if (p->clip_n > 0)
 				render_target_scissor(p);
 		}
@@ -363,8 +382,10 @@ ldrawmgr_passbegin(lua_State *L) {
 
 int
 ldrawmgr_passend(lua_State *L) {
+	struct drawmgr * d = (struct drawmgr *)luaL_checkudata(L, 1, "SOLUNA_DRAWMGR");
 	int last_pass;
-	struct render_target * p = get_rt(L, &last_pass);
+	struct render_target * p = get_rt(L, d, &last_pass);
+	d->current_rt = NULL;
 	if (p->swapchain && !last_pass) {
 		return 0;
 	}

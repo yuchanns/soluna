@@ -3,6 +3,8 @@
 
 #include "material_util.h"
 
+static int depth_enabled = 0;
+
 void
 util_ref_object(lua_State *L, void *ptr, int uv_index, const char *key, const char *luatype, int direct) {
 	if (lua_getfield(L, 1, key) != LUA_TUSERDATA)
@@ -25,13 +27,17 @@ void
 util_submit_material(lua_State *L, int batch_n, void *mat, util_submit_func submit) {
 	struct draw_primitive *prim = lua_touserdata(L, 2);
 	int prim_n = luaL_checkinteger(L, 3);
+	if (prim_n <= 0)
+		return;
+	// external layout uses two draw_primitive per item
+	int stride = prim->sprite > 0 ? 1 : 2;
 	int i = 0;
 	for (;;) {
 		int n = prim_n - i;
 		if (n > batch_n) {
 			submit(L, mat, prim, batch_n);
 			i += batch_n;
-			prim += batch_n;
+			prim += batch_n * stride;
 		} else {
 			submit(L, mat, prim, n);
 			i += batch_n;
@@ -47,12 +53,25 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 		fprintf(stderr, "Failed to create shader for %s!\n", what);
 	}
 	desc->shader = shd;
-	// 2d pipeline doesn't need depth
-	desc->depth = (sg_depth_state) {
-		.pixel_format = SG_PIXELFORMAT_NONE,
-		.write_enabled = false,
-		.compare = SG_COMPAREFUNC_ALWAYS,
-	};
+	int uses_depth = desc->depth.write_enabled
+		|| (desc->depth.compare != _SG_COMPAREFUNC_DEFAULT && desc->depth.compare != SG_COMPAREFUNC_ALWAYS);
+	if (uses_depth && !depth_enabled) {
+		fprintf(stderr, "%s needs depth, but depth is disabled in settings\n", what);
+	}
+	if (depth_enabled) {
+		desc->depth.pixel_format = SG_PIXELFORMAT_DEPTH;
+		if (!uses_depth) {
+			desc->depth.write_enabled = false;
+			desc->depth.compare = SG_COMPAREFUNC_ALWAYS;
+		}
+	} else {
+		// 2d pipeline doesn't need depth
+		desc->depth = (sg_depth_state) {
+			.pixel_format = SG_PIXELFORMAT_NONE,
+			.write_enabled = false,
+			.compare = SG_COMPAREFUNC_ALWAYS,
+		};
+	}
 	if (desc->primitive_type == 0) {
 		desc->primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
 	}
@@ -74,6 +93,16 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 		fprintf(stderr, "failed to create pipeline %s\n", what);
 	}
 	return pip;
+}
+
+void
+util_set_depth(int enable) {
+	depth_enabled = enable;
+}
+
+int
+util_depth(void) {
+	return depth_enabled;
 }
 
 void

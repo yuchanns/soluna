@@ -1,0 +1,10 @@
+entry : depth.lua
+depth : true
+extlua_entry : extlua_init
+extlua_preload : sample
+extlua_material : { depth_quad nodepth }
+extlua_material_path : extlua/material/?.lua
+sprite_sampler :
+	max_anisotropy : 0
+	min_filter : nearest
+	mag_filter : nearest

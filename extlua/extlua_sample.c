@@ -81,11 +81,8 @@ set_position_homography(const float pos[PQUAD_CORNER_N][2], struct pquad_inst *i
 }
 
 static struct color
-get_color(lua_State *L, int index) {
-	uint32_t color;
+unpack_color(uint32_t color) {
 	struct color c;
-	lua_getfield(L, index, "color");
-	color = (uint32_t)luaL_optinteger(L, -1, 0xffffffff);
 	if (!(color & 0xff000000)) {
 		color |= 0xff000000;
 	}
@@ -93,6 +90,13 @@ get_color(lua_State *L, int index) {
 	c.channel[1] = (color >> 8) & 0xff;
 	c.channel[2] = color & 0xff;
 	c.channel[3] = (color >> 24) & 0xff;
+	return c;
+}
+
+static struct color
+get_color(lua_State *L, int index) {
+	lua_getfield(L, index, "color");
+	struct color c = unpack_color((uint32_t)luaL_optinteger(L, -1, 0xffffffff));
 	lua_pop(L, 1);
 	return c;
 }
@@ -209,6 +213,128 @@ luaopen_ext_material_perspective_quad(lua_State *L) {
 	return 1;
 }
 
+struct quad_payload {
+	float depth;
+	struct color color;
+	uint32_t pad;
+};
+
+typedef char quad_payload_size_check[sizeof(struct quad_payload) == MATERIAL_DATA_SIZE ? 1 : -1];
+
+struct quad_inst {
+	float position[4];
+	struct color color;
+};
+
+static int depth_quad_id;
+static int mrt_quad_id;
+
+static material_error
+submit_quad(const struct material_item *item, void *out) {
+	struct quad_payload payload;
+	memcpy(&payload, item->data, sizeof(payload));
+	struct quad_inst *inst = out;
+	inst->position[0] = item->x;
+	inst->position[1] = item->y;
+	inst->position[2] = (float)item->transform_index;
+	inst->position[3] = payload.depth;
+	inst->color = payload.color;
+	return NULL;
+}
+
+static void
+pipeline_depth_quad(sg_pipeline_desc *desc) {
+	desc->layout.attrs[ATTR_depth_quad_position].format = SG_VERTEXFORMAT_FLOAT4;
+	desc->layout.attrs[ATTR_depth_quad_color].format = SG_VERTEXFORMAT_UBYTE4N;
+	desc->depth.compare = SG_COMPAREFUNC_GREATER_EQUAL;
+	desc->depth.write_enabled = true;
+}
+
+static void
+pipeline_mrt_quad(sg_pipeline_desc *desc) {
+	desc->layout.attrs[ATTR_mrt_quad_position].format = SG_VERTEXFORMAT_FLOAT4;
+	desc->layout.attrs[ATTR_mrt_quad_color].format = SG_VERTEXFORMAT_UBYTE4N;
+	desc->color_count = 2;
+}
+
+static int
+push_quad(lua_State *L, int id, float depth, int size_index) {
+	struct quad_payload payload = {
+		.depth = depth,
+		.color = unpack_color((uint32_t)luaL_checkinteger(L, size_index + 1)),
+	};
+	struct material_push_item item = {
+		.x = (float)luaL_checknumber(L, 1),
+		.y = (float)luaL_checknumber(L, 2),
+		.scale = (float)luaL_checknumber(L, size_index),
+		.sprite = -1,
+		.data = &payload,
+	};
+	return material_push(L, id, &item);
+}
+
+static int
+ldepth_quad_set_material_id(lua_State *L) {
+	depth_quad_id = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+// quad(x, y, depth, size, color)
+static int
+ldepth_quad(lua_State *L) {
+	return push_quad(L, depth_quad_id, (float)luaL_checknumber(L, 3), 4);
+}
+
+static int
+lmrt_quad_set_material_id(lua_State *L) {
+	mrt_quad_id = (int)luaL_checkinteger(L, 1);
+	return 0;
+}
+
+// quad(x, y, size, color)
+static int
+lmrt_quad(lua_State *L) {
+	return push_quad(L, mrt_quad_id, 0.0f, 3);
+}
+
+static int
+open_quad(lua_State *L, const struct material_hook *hooks, lua_CFunction set_id, lua_CFunction quad) {
+	luaL_checkversion(L);
+	luaL_Reg l[] = {
+		{ "set_material_id", set_id },
+		{ "quad", quad },
+		{ NULL, NULL },
+	};
+	luaL_newlib(L, l);
+	lua_pushinteger(L, sizeof(struct quad_inst));
+	lua_setfield(L, -2, "instance_size");
+	material_push_hooks(L, hooks);
+	lua_setfield(L, -2, "hooks");
+	return 1;
+}
+
+static int
+luaopen_ext_material_depth_quad(lua_State *L) {
+	static const struct material_hook hooks[] = {
+		{ "shader", { .shader = depth_quad_shader_desc } },
+		{ "pipeline", { .pipeline = pipeline_depth_quad } },
+		{ "submit", { .submit = submit_quad } },
+		{ NULL, { NULL } },
+	};
+	return open_quad(L, hooks, ldepth_quad_set_material_id, ldepth_quad);
+}
+
+static int
+luaopen_ext_material_mrt_quad(lua_State *L) {
+	static const struct material_hook hooks[] = {
+		{ "shader", { .shader = mrt_quad_shader_desc } },
+		{ "pipeline", { .pipeline = pipeline_mrt_quad } },
+		{ "submit", { .submit = submit_quad } },
+		{ NULL, { NULL } },
+	};
+	return open_quad(L, hooks, lmrt_quad_set_material_id, lmrt_quad);
+}
+
 static int
 lhello(lua_State *L) {
 	lua_pushstring(L, "Hello World From Sample");
@@ -232,6 +358,8 @@ extlua_init(lua_State *L) {
 	luaL_Reg l[] = {
 		{ "ext.foobar", luaopen_foobar },
 		{ "ext.material.perspective_quad", luaopen_ext_material_perspective_quad },
+		{ "ext.material.depth_quad", luaopen_ext_material_depth_quad },
+		{ "ext.material.mrt_quad", luaopen_ext_material_mrt_quad },
 		{ NULL, NULL },
 	};
 	luaL_newlib(L, l);
