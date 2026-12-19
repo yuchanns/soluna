@@ -28,6 +28,9 @@ for i = 1, N do
 	list[i] = { name = i, filename = name }
 end
 local slice = soluna.load_sprites(list)
+for i = 2, N do
+	assert(slice[i] == slice[1] + i - 1, "slices need consecutive sprite ids")
+end
 
 local args = ...
 local batch = args.batch
@@ -45,15 +48,13 @@ local function draw(i, x)
 end
 
 local function cones(x, y, n)
-	for i = N, 1, -1 do
-		batch:depth((i - 1) / N)
-		batch:layer(2, x, y)
-		for c = -n, n do
-			batch:add(slice[i], c * 40 - 16, -16 - i * 3)
-		end
-		batch:layer()
-		batch:depth()
+	batch:layer(2, x, y)
+	batch:slices(N, 6, 1 / N)
+	for c = -n, n do
+		batch:add(slice[1], c * 40 - 16, -19)
 	end
+	batch:slices()
+	batch:layer()
 end
 
 local red, yellow, green = 0xd24c40, 0xe0c040, 0x40c060
@@ -81,7 +82,7 @@ function callback.frame()
 	for i = N, 1, -1 do
 		draw(i, 512)
 	end
-	-- right : front to back, each slice layer has its own depth
+	-- right : batch:slices expands the first slice, front to back with depth
 	cones(824, CONE_Y, 1)
 
 	-- external material, bottom row

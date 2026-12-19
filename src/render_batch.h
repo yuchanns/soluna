@@ -22,6 +22,10 @@ struct batch {
 	int depth_n;
 	int depth_cap;
 	float *depth;
+	int slice_start;	// -1 : none
+	int slice_n;
+	float slice_rise;
+	float slice_step;
 };
 
 struct render_command {
