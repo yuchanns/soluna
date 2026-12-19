@@ -30,6 +30,15 @@ end
 function batch:layer(scale, rotation, x, y)
 end
 
+---打开或关闭深度层，与变换层无关。层内默认材质的绘制都写入这个深度，大的在前。
+---需要在设置里打开 `depth`。
+---Opens or closes a depth layer, independent of transform layers. Default
+---material draws in it use this depth, larger is nearer. Needs `depth` in settings.
+---@overload fun(self: Batch)
+---@param depth number 0 到 1 / From 0 to 1
+function batch:depth(depth)
+end
+
 ---把屏幕点转换到当前 layer 坐标
 ---Transforms a screen point into the current layer space.
 ---@param x number 屏幕 X / Screen X

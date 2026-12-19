@@ -91,7 +91,7 @@ lmaterial_default_draw_(lua_State *L, int ex) {
 	uniform.texsize[1] = tv->inv_height;
 	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
 	memcpy(uniform.framesize, rt->framesize, sizeof(uniform.framesize));
-	uniform.depth = 0;
+	uniform.depth = rt->depth;
 
 	int sprite_index = prim->sprite - 1;
 	if (sprite_index < 0) {

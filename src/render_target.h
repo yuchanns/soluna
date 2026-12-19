@@ -32,6 +32,7 @@ struct render_target {
 	struct render_clip clip[RENDER_CLIP_MAX];
 	uint8_t color_count;
 	uint8_t has_depth;
+	float depth;
 };
 
 void render_target_size(struct render_target *rt, int width, int height, int flip);
