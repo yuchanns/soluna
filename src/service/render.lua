@@ -1,5 +1,6 @@
 local ltask = require "ltask"
 local render = require "soluna.render"
+local render_state = require "soluna.render.state"
 local image = require "soluna.image"
 local embedsource = require "soluna.embedsource"
 local drawmgr = require "soluna.drawmgr"
@@ -19,9 +20,14 @@ local function create_texture_view (img, width, height)
 	}
 end
 
+local MATERIAL_EXTLUA_BASE <const> = 256
+
 local function create_materials(ctx)
 	local materials = {}
-	local function load_material(source, chunkname, id)
+	local ids = {}
+	local function load_material(source, chunkname, id, name)
+		assert(ids[name] == nil, "Duplicate material " .. name)
+		ids[name] = id
 		local chunk = assert(load(source, chunkname))
 		local mctx = {
 			id = id,
@@ -38,7 +44,7 @@ local function create_materials(ctx)
 		materials[id] = material
 	end
 
-	local MATERIAL_EXTLUA_BASE <const> = 256
+	local state_id
 	do
 		local next_id = 0
 		for _, name in ipairs(embedsource.material) do
@@ -46,8 +52,12 @@ local function create_materials(ctx)
 			assert(id < MATERIAL_EXTLUA_BASE)
 			next_id = id + 1
 			local loader = assert(embedsource.material[name])
-			load_material(loader(), "@src/material/" .. name .. ".lua", id)
+			load_material(loader(), "@src/material/" .. name .. ".lua", id, name)
 		end
+		state_id = next_id
+		assert(state_id < MATERIAL_EXTLUA_BASE)
+		render_state.set_id(state_id)
+		materials[state_id] = { cobj = render_state.new() }
 	end
 	if setting.extlua_material then
 		local list = setting.extlua_material
@@ -60,10 +70,10 @@ local function create_materials(ctx)
 			local id = next_id
 			next_id = id + 1
 			local fullname = assert(file.searchpath(name, path))
-			load_material(file.load(fullname), "@" .. fullname, id)
+			load_material(file.load(fullname), "@" .. fullname, id, name)
 		end
 	end
-	return materials
+	return materials, ids, state_id
 end
 
 do
@@ -215,6 +225,7 @@ local function frame(count)
 	end
 	mgr:sortswapchain()
 	local materials = STATE.materials_cobj
+	local state_id = STATE.state_id
 	local views = STATE.views
 	local from
 	while true do
@@ -223,9 +234,17 @@ local function frame(count)
 		if pass == nil then
 			break
 		end
+		local default_mat = 0
 		for i = from , to do
 			local mat, ptr, n, tex = mgr(i)
-			materials[mat]:submit(ptr, n)
+			if mat == 0 then
+				mat = default_mat
+			end
+			local next_mat = materials[mat]:submit(ptr, n)
+			if mat == state_id and next_mat ~= nil then
+				assert((next_mat == 0 or next_mat >= MATERIAL_EXTLUA_BASE) and materials[next_mat] ~= nil, "Invalid default material id")
+				default_mat = next_mat
+			end
 		end
 		from = to + 1
 	end
@@ -240,11 +259,18 @@ local function frame(count)
 		if pass == nil then
 			break
 		end
+		local default_mat = 0
 		mgr:beginpass(from)
 		for i = from , to do
 			local mat_id, ptr, n, tex = mgr(i)
+			if mat_id == 0 then
+				mat_id = default_mat
+			end
 			local mat = materials[mat_id]
-			mat:draw(ptr, n, tex and views[tex+1] or views[mat], pass)
+			local next_mat = mat:draw(ptr, n, tex and views[tex+1] or views[mat], pass)
+			if mat_id == state_id and next_mat ~= nil then
+				default_mat = next_mat
+			end
 		end
 		mgr:endpass(from)
 		from = to + 1
@@ -353,6 +379,10 @@ function S.load_shapes(geos)
 	return STATE.shape:load(geos)
 end
 
+function S.material_id(name)
+	return STATE.material_ids[name]
+end
+
 local function render_init(arg)
 	font.init()
 
@@ -396,7 +426,7 @@ local function render_init(arg)
 	STATE.srbuffer_mem = render.srbuffer(setting.srbuffer_size)
 
 	STATE.transient_buffer = render.transient_buffer(setting.transient_buffer, setting.tmpbuffer_size)
-	STATE.materials = create_materials {
+	STATE.materials, STATE.material_ids, STATE.state_id = create_materials {
 		state = STATE,
 		arg = arg,
 		settings = setting,

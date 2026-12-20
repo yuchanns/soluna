@@ -17,6 +17,7 @@ int luaopen_font_truetype(lua_State *L);
 int luaopen_font_manager(lua_State *L);
 int luaopen_font(lua_State *L);
 int luaopen_drawmgr(lua_State *L);
+int luaopen_render_state(lua_State *L);
 int luaopen_material_default(lua_State *L);
 int luaopen_material_text(lua_State *L);
 int luaopen_material_quad(lua_State *L);
@@ -49,6 +50,7 @@ void soluna_embed(lua_State* L) {
 		{ "soluna.log", luaopen_applog },
 		{ "soluna.image", luaopen_image },
 		{ "soluna.render", luaopen_render },
+		{ "soluna.render.state", luaopen_render_state },
 		{ "soluna.spritemgr", luaopen_spritemgr },
 		{ "soluna.drawmgr", luaopen_drawmgr },
 		{ "soluna.material.default", luaopen_material_default },

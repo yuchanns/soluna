@@ -192,6 +192,13 @@ end
 function soluna.target(desc)
 end
 
+---查询已注册材质的 id。
+---Looks up the id of a registered material.
+---@param name string
+---@return integer?
+function soluna.material_id(name)
+end
+
 ---加载音频定义 bundle
 ---Loads an audio definition bundle.
 ---@param filename string `sounds.dl` 文件路径 / `sounds.dl` path

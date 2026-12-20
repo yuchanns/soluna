@@ -50,6 +50,18 @@ end
 function batch:pass(id)
 end
 
+---设置当前通道后续绘制的深度值（0 到 1，不传为 0）。每次切换通道重置为 0。
+---Sets the depth value (0 to 1, default 0) for subsequent draws in the current pass. Resets to 0 on pass switch.
+---@param z? number
+function batch:depth(z)
+end
+
+---切换当前通道后续 `batch:add(sprite, ...)` 使用的默认材质 id（不传或 0 恢复内置默认材质）。每次切换通道重置为 0。
+---Switches the default material id used by subsequent `batch:add(sprite, ...)` calls in the current pass (omit or 0 to restore default). Resets to 0 on pass switch.
+---@param id? integer
+function batch:material(id)
+end
+
 ---入口参数表
 ---Entry argument table passed to the game script.
 ---@class Args

@@ -59,19 +59,26 @@ read_sprite_rect(struct sprite_rect *r, struct material_sprite_rect *out) {
 
 static void
 decode_item(lua_State *L, struct material_external *m, struct draw_primitive *prim, int index, int add_sr, struct material_item *item) {
-	struct draw_primitive *pos = &prim[index * 2];
-	struct draw_primitive *payload_prim = pos + 1;
-	struct draw_primitive_external *ext = (struct draw_primitive_external *)payload_prim;
-	if (pos->sprite != -m->material_id) {
-		luaL_error(L, "Invalid material marker");
-	}
+	int single = prim[0].sprite > 0;
+	struct draw_primitive *pos = &prim[single ? index : index * 2];
 	memset(item, 0, sizeof(*item));
 	item->x = (float)pos->x * STREAM_FIX_INV_SCALE;
 	item->y = (float)pos->y * STREAM_FIX_INV_SCALE;
 	item->transform_index = -1;
-	item->sprite = ext->sprite;
 	item->texture = -1;
-	memcpy(item->data, (char *)ext + sizeof(*ext), MATERIAL_DATA_SIZE);
+	if (single) {
+		if (pos->sprite <= 0) {
+			luaL_error(L, "Invalid sprite id");
+		}
+		item->sprite = pos->sprite - 1;
+	} else {
+		struct draw_primitive_external *ext = (struct draw_primitive_external *)(pos + 1);
+		if (pos->sprite != -m->material_id) {
+			luaL_error(L, "Invalid material marker");
+		}
+		item->sprite = ext->sprite;
+		memcpy(item->data, (char *)ext + sizeof(*ext), MATERIAL_DATA_SIZE);
+	}
 	if (add_sr) {
 		item->transform_index = srbuffer_add(m->srbuffer, pos->sr);
 		if (item->transform_index < 0) {
@@ -153,9 +160,11 @@ lmaterial_external_draw_(lua_State *L, int ex) {
 	if (tv && m->texture_view_slot >= 0) {
 		m->bind->bindings.views[m->texture_view_slot] = tv->view;
 	}
-	struct draw_primitive_external *ext = (struct draw_primitive_external *)&prim[1];
-	int premultiplied = ext->sprite >= 0
-		&& (m->bank->rect[ext->sprite].flags & SPRITE_FLAG_PREMULTIPLIED);
+	int sprite = prim[0].sprite > 0
+		? prim[0].sprite - 1
+		: ((struct draw_primitive_external *)&prim[1])->sprite;
+	int premultiplied = sprite >= 0
+		&& (m->bank->rect[sprite].flags & SPRITE_FLAG_PREMULTIPLIED);
 	sg_apply_pipeline(premultiplied ? m->premultiplied : m->pip);
 	if (m->uniform_slot >= 0) {
 		float uniform[8] = {

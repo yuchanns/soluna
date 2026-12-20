@@ -90,6 +90,11 @@ function soluna.target(desc)
 	return ltask.call(render, "target", desc)
 end
 
+function soluna.material_id(name)
+	local render = ltask.uniqueservice "render"
+	return ltask.call(render, "material_id", name)
+end
+
 local audio_service
 
 local voice_index = {}
