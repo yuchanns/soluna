@@ -85,6 +85,11 @@ function soluna.load_shapes(geos)
 	return ltask.call(render, "load_shapes", geos)
 end
 
+function soluna.material_id(name)
+	local render = ltask.uniqueservice "render"
+	return ltask.call(render, "material_id", name)
+end
+
 function soluna.target(desc)
 	local render = ltask.uniqueservice "render"
 	return ltask.call(render, "target", desc)

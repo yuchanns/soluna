@@ -21,7 +21,10 @@ end
 
 local function create_materials(ctx)
 	local materials = {}
-	local function load_material(source, chunkname, id)
+	local ids = {}
+	local function load_material(source, chunkname, id, name)
+		assert(ids[name] == nil, "Duplicate material " .. name)
+		ids[name] = id
 		local chunk = assert(load(source, chunkname))
 		local mctx = {
 			id = id,
@@ -46,7 +49,7 @@ local function create_materials(ctx)
 			assert(id < MATERIAL_EXTLUA_BASE)
 			next_id = id + 1
 			local loader = assert(embedsource.material[name])
-			load_material(loader(), "@src/material/" .. name .. ".lua", id)
+			load_material(loader(), "@src/material/" .. name .. ".lua", id, name)
 		end
 	end
 	if setting.extlua_material then
@@ -60,10 +63,10 @@ local function create_materials(ctx)
 			local id = next_id
 			next_id = id + 1
 			local fullname = assert(file.searchpath(name, path))
-			load_material(file.load(fullname), "@" .. fullname, id)
+			load_material(file.load(fullname), "@" .. fullname, id, name)
 		end
 	end
-	return materials
+	return materials, ids
 end
 
 do
@@ -349,6 +352,10 @@ function S.load_sprites(name)
 	return spr
 end
 
+function S.material_id(name)
+	return STATE.material_ids[name]
+end
+
 function S.load_shapes(geos)
 	return STATE.shape:load(geos)
 end
@@ -396,7 +403,7 @@ local function render_init(arg)
 	STATE.srbuffer_mem = render.srbuffer(setting.srbuffer_size)
 
 	STATE.transient_buffer = render.transient_buffer(setting.transient_buffer, setting.tmpbuffer_size)
-	STATE.materials = create_materials {
+	STATE.materials, STATE.material_ids = create_materials {
 		state = STATE,
 		arg = arg,
 		settings = setting,

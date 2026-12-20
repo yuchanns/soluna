@@ -116,19 +116,29 @@ lbatch_release(lua_State *L) {
 	return 0;
 }
 
+static int
+check_matid(lua_State *L) {
+	int matid = (int)luaL_optinteger(L, 5, 0);
+	if (matid < 0)
+		luaL_error(L, "Invalid material id %d", matid);
+	return matid;
+}
+
 static struct draw_primitive *
 batch_add_sprite(lua_State *L, struct batch *b) {
 	int id = luaL_checkinteger(L, 2);
 	if (id <= 0)
 		luaL_error(L, "Invalid sprite id %d", id);
+	int matid = check_matid(L);
 	flush_slices(L, b);
 	int n = b->n;
-	struct draw_primitive *p = batch_reserve(b->b, n + 1);
+	int end = n + (matid ? 2 : 1);
+	struct draw_primitive *p = batch_reserve(b->b, end);
 	if (p == NULL)
 		luaL_error(L, "batch_add_sprite : Out of memory, n = %d", n);
 	p += n;
-	write_sprite(p, id, 0);
-	b->n = n + 1;
+	write_sprite(p, id, matid);
+	b->n = end;
 	return p;
 }
 
@@ -177,8 +187,9 @@ batch_add_slices(lua_State *L, struct batch *b) {
 	lua_pop(L, 1);
 	if (id <= 0)
 		luaL_error(L, "Invalid sprite id %d", id);
+	int matid = check_matid(L);
 	int layers = util_depth();
-	int depth = layers > 0;
+	int depth = layers > 0 && matid == 0;
 	if (depth && count > 1 && current_depth(b) + (lua_Number)(count - 1) / (lua_Number)layers > 1.0 + 1e-12)
 		luaL_error(L, "Slice depth out of range");
 
@@ -189,7 +200,7 @@ batch_add_slices(lua_State *L, struct batch *b) {
 	float scale = b->layer > 0 ? fabsf(b->stack[b->layer - 1].s) : 1.0f;
 	struct slice_item item = {
 		.prim = { .sprite = id },
-		.matid = 0,
+		.matid = matid,
 		.count = count,
 		.rise = rise * scale,
 	};
