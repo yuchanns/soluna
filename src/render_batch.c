@@ -12,6 +12,7 @@ lbatch_reset(lua_State *L) {
 	struct batch *b = &cb->b;
 	b->n = 0;
 	b->layer = 0;
+	b->depth_n = 0;
 	sprite_transform_identity(&b->trans);
 	return 0;
 }
@@ -143,6 +144,40 @@ lbatch_ptr(lua_State *L) {
 	return 1;
 }
 
+static inline lua_Number
+current_depth(struct batch *b) {
+	return b->depth_n > 0 ? b->depth[b->depth_n-1] : 0;
+}
+
+static inline void
+write_depth(struct draw_primitive *p, float depth) {
+	p->sprite = BATCH_CMD_DEPTH;
+	memcpy(&p->x, &depth, sizeof(depth));
+}
+
+static void
+batch_depth(lua_State *L, struct batch *b, lua_Number depth) {
+	struct draw_primitive *p = batch_reserve(b->b, b->n + 1);
+	if (p == NULL)
+		luaL_error(L, "batch_depth : Out of memory, n = %d", b->n);
+	write_depth(p + b->n, (float)depth);
+	++b->n;
+}
+
+static void
+depth_push(lua_State *L, struct batch *b, lua_Number depth) {
+	if (b->depth_n >= b->depth_cap) {
+		int cap = (b->depth_n + 1) * 3 / 2;
+		lua_Number * tmp = (lua_Number *)lua_newuserdatauv(L, cap * sizeof(*tmp), 0);
+		if (b->depth_n > 0)
+			memcpy(tmp, b->depth, b->depth_n * sizeof(*tmp));
+		b->depth = tmp;
+		b->depth_cap = cap;
+		lua_setiuservalue(L, 1, 2);
+	}
+	b->depth[b->depth_n++] = depth;
+}
+
 static void
 layer_close(lua_State *L, struct batch *b) {
 	if (b->layer <= 0)
@@ -246,6 +281,27 @@ lbatch_layer(lua_State *L) {
 }
 
 static int
+lbatch_depth(lua_State *L) {
+	struct render_command_buffer *cb = luaL_checkudata(L, 1,  "SOLUNA_BATCH");
+	struct batch *b = &cb->b;
+	lua_Number last = current_depth(b);
+	if (lua_gettop(L) == 1) {
+		// close depth
+		if (b->depth_n <= 0)
+			return luaL_error(L, "none depth to close");
+		--b->depth_n;
+	} else {
+		lua_Number depth = luaL_checknumber(L, 2);
+		if (!(depth >= 0 && depth <= 1))
+			return luaL_error(L, "Invalid depth %f", (double)depth);
+		depth_push(L, b, depth);
+	}
+	if (current_depth(b) != last)
+		batch_depth(L, b, current_depth(b));
+	return 0;
+}
+
+static int
 lbatch_point(lua_State *L) {
 	struct render_command_buffer *cb = luaL_checkudata(L, 1,  "SOLUNA_BATCH");
 	struct batch *b = &cb->b;
@@ -277,13 +333,16 @@ lbatch_pass(lua_State *L) {
 	c->pass_id = luaL_checkinteger(L, 2);
 	c->batch_start = cb->b.n;
 	++cb->command_n;
+	lua_Number depth = current_depth(&cb->b);
+	if (depth != 0)
+		batch_depth(L, &cb->b, depth);
 	return 0;
 }
 
 int
 lrender_batch(lua_State *L) {
 	int size = luaL_checkinteger(L, 1);
-	struct render_command_buffer *cb = (struct render_command_buffer *)lua_newuserdatauv(L, sizeof(*cb) + (size-1)*sizeof(cb->command[0]), 1);
+	struct render_command_buffer *cb = (struct render_command_buffer *)lua_newuserdatauv(L, sizeof(*cb) + (size-1)*sizeof(cb->command[0]), 2);
 	cb->command_n = 0;
 	cb->command_cap = size;
 	struct batch *b = &cb->b;
@@ -294,6 +353,9 @@ lrender_batch(lua_State *L) {
 	b->layer = 0;
 	b->layer_cap = 0;
 	b->stack = NULL;
+	b->depth_n = 0;
+	b->depth_cap = 0;
+	b->depth = NULL;
 	sprite_transform_identity(&b->trans);
 		
 	if (luaL_newmetatable(L, "SOLUNA_BATCH")) {
@@ -305,6 +367,7 @@ lrender_batch(lua_State *L) {
 			{ "ptr", lbatch_ptr },
 			{ "release", lbatch_release },
 			{ "layer", lbatch_layer },
+			{ "depth", lbatch_depth },
 			{ "point", lbatch_point },
 			{ NULL, NULL },
 		};

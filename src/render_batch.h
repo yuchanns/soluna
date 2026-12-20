@@ -19,6 +19,9 @@ struct batch {
 	struct transform trans;
 	struct draw_batch *b;
 	struct layer *stack;
+	int depth_n;
+	int depth_cap;
+	lua_Number *depth;
 };
 
 struct render_command {

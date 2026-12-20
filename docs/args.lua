@@ -30,6 +30,13 @@ end
 function batch:layer(scale, rotation, x, y)
 end
 
+---打开或关闭深度层（0 到 1，越大越近）；需要开启 `depth` 设置（`true` 默认 256 层，填正整数 N 为 N 层）
+---Opens or closes a depth layer (0 to 1, larger is nearer); requires `depth` in settings (`true` uses 256 layers, or a positive integer N).
+---@overload fun(self: Batch)
+---@param depth number 0 到 1 / From 0 to 1
+function batch:depth(depth)
+end
+
 ---把屏幕点转换到当前 layer 坐标
 ---Transforms a screen point into the current layer space.
 ---@param x number 屏幕 X / Screen X
