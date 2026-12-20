@@ -104,16 +104,18 @@ function S.write(id, filename)
 	img:write(filename)
 end
 
-function S.target(w, h, opaque, count)
+function S.target(desc)
+	local count = desc.colors or 1
 	local next_texid = target_texid - count
 	assert(next_texid >= packed_n, "Too many textures")
 	assert(sprite_bank:remain() >= count, "Too many sprites")
 	local flags = spritemgr.RT | spritemgr.PREMULTIPLIED
-	if opaque then
+	if desc.opaque then
 		flags = flags | spritemgr.SOLID
 	end
 	local first_texid = target_texid - 1
 	local sprites = table.create(count)
+	local w, h = desc.width, desc.height
 	for i = 1, count do
 		sprites[i] = sprite_bank:add(w, h, 0, 0, flags, target_texid - i)
 	end
