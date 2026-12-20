@@ -12,6 +12,13 @@ struct layer {
 	float y;
 };
 
+struct slice_item {
+	struct draw_primitive prim;
+	int32_t matid;
+	int32_t count;
+	float rise;
+};
+
 struct batch {
 	int n;
 	int layer;
@@ -22,6 +29,11 @@ struct batch {
 	int depth_n;
 	int depth_cap;
 	lua_Number *depth;
+	int slice_n;
+	int slice_cap;
+	int slice_max;
+	int slice_depth;
+	struct slice_item *slices;
 };
 
 struct render_command {

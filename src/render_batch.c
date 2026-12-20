@@ -4,6 +4,88 @@
 
 #include "sprite_submit.h"
 #include "render_batch.h"
+#include "material_util.h"
+
+static inline lua_Number
+current_depth(struct batch *b) {
+	return b->depth_n > 0 ? b->depth[b->depth_n-1] : 0;
+}
+
+static inline void
+write_depth(struct draw_primitive *p, float depth) {
+	p->sprite = BATCH_CMD_DEPTH;
+	memcpy(&p->x, &depth, sizeof(depth));
+}
+
+static inline void
+write_sprite(struct draw_primitive *p, int id, int matid) {
+	*p = (struct draw_primitive){ .sprite = matid ? -matid : id };
+	if (matid) {
+		memset(p + 1, 0, sizeof(*p));
+		struct draw_primitive_external *ext = (struct draw_primitive_external *)(p + 1);
+		ext->sprite = id - 1;
+	}
+}
+
+static void
+flush_slices(lua_State *L, struct batch *b) {
+	int m = b->slice_n;
+	if (m == 0)
+		return;
+	int max_n = b->slice_max;
+	int use_depth = b->slice_depth && max_n > 1;
+	b->slice_n = 0;
+	b->slice_max = 0;
+	b->slice_depth = 0;
+	struct slice_item *items = b->slices;
+	int layers = util_depth();
+	int total = use_depth ? max_n : 0;
+	for (int j = 0; j < m; j++)
+		total += items[j].count * (items[j].matid ? 2 : 1);
+	struct draw_primitive *p = batch_reserve(b->b, b->n + total);
+	if (p == NULL)
+		luaL_error(L, "batch_slices : Out of memory, n = %d", b->n);
+	lua_Number base = current_depth(b);
+	struct draw_primitive *q = p + b->n;
+	for (int k = 0; k < max_n; k++) {
+		int i = use_depth ? max_n - 1 - k : k;
+		if (use_depth) {
+			lua_Number d = i == 0 ? base : base + (lua_Number)i / (lua_Number)layers;
+			if (d > 1.0)
+				d = 1.0;
+			write_depth(q++, (float)d);
+		}
+		for (int j = 0; j < m; j++) {
+			const struct slice_item *it = &items[j];
+			if (i >= it->count)
+				continue;
+			write_sprite(q, it->prim.sprite + i, it->matid);
+			q->x = it->prim.x;
+			q->y = it->prim.y - (int)(i * it->rise * 256.0f);
+			q->sr = it->prim.sr;
+			q += it->matid ? 2 : 1;
+		}
+	}
+	b->n = (int)(q - p);
+}
+
+static struct draw_primitive *
+slice_push(lua_State *L, struct batch *b, const struct slice_item *item) {
+	if (b->slice_n >= b->slice_cap) {
+		int cap = (b->slice_n + 1) * 3 / 2;
+		struct slice_item *tmp = (struct slice_item *)lua_newuserdatauv(L, cap * sizeof(*tmp), 0);
+		if (b->slice_n > 0)
+			memcpy(tmp, b->slices, b->slice_n * sizeof(*tmp));
+		b->slices = tmp;
+		b->slice_cap = cap;
+		lua_setiuservalue(L, 1, 3);
+	}
+	struct slice_item *slot = &b->slices[b->slice_n++];
+	*slot = *item;
+	if (item->count > b->slice_max)
+		b->slice_max = item->count;
+	return &slot->prim;
+}
 
 static int
 lbatch_reset(lua_State *L) {
@@ -13,6 +95,9 @@ lbatch_reset(lua_State *L) {
 	b->n = 0;
 	b->layer = 0;
 	b->depth_n = 0;
+	b->slice_n = 0;
+	b->slice_max = 0;
+	b->slice_depth = 0;
 	sprite_transform_identity(&b->trans);
 	return 0;
 }
@@ -23,7 +108,9 @@ lbatch_release(lua_State *L) {
 	cb->command_n = 0;
 	struct batch *b = &cb->b;
 	b->n = 0;
-	b->n = 0;
+	b->slice_n = 0;
+	b->slice_max = 0;
+	b->slice_depth = 0;
 	batch_delete(b->b);
 	b->b = NULL;
 	return 0;
@@ -31,23 +118,17 @@ lbatch_release(lua_State *L) {
 
 static struct draw_primitive *
 batch_add_sprite(lua_State *L, struct batch *b) {
-	int n = b->n;
-	struct draw_primitive * p = batch_reserve(b->b, n + 1);
-	if (p == NULL)
-		luaL_error(L, "batch_add_sprite : Out of memory, n = %d", n);
-	
-	p += n;
-	
 	int id = luaL_checkinteger(L, 2);
 	if (id <= 0)
 		luaL_error(L, "Invalid sprite id %d", id);
-
-	p->x = 0;
-	p->y = 0;
-	p->sr = 0;
-	p->sprite = id;
+	flush_slices(L, b);
+	int n = b->n;
+	struct draw_primitive *p = batch_reserve(b->b, n + 1);
+	if (p == NULL)
+		luaL_error(L, "batch_add_sprite : Out of memory, n = %d", n);
+	p += n;
+	write_sprite(p, id, 0);
 	b->n = n + 1;
-
 	return p;
 }
 
@@ -84,8 +165,39 @@ batch_add_material(lua_State *L, struct batch *b) {
 }
 
 static struct draw_primitive *
+batch_add_slices(lua_State *L, struct batch *b) {
+	if (lua_getfield(L, 2, "slices") != LUA_TNUMBER)
+		luaL_error(L, "Invalid slice sprite");
+	float rise = (float)lua_tonumber(L, -1);
+	lua_pop(L, 1);
+	int count = (int)lua_rawlen(L, 2);
+	if (count <= 0 || lua_rawgeti(L, 2, 1) != LUA_TNUMBER)
+		luaL_error(L, "Invalid slice sprite");
+	int id = (int)lua_tointeger(L, -1);
+	lua_pop(L, 1);
+	if (id <= 0)
+		luaL_error(L, "Invalid sprite id %d", id);
+	int layers = util_depth();
+	int depth = layers > 0;
+	if (depth && count > 1 && current_depth(b) + (lua_Number)(count - 1) / (lua_Number)layers > 1.0 + 1e-12)
+		luaL_error(L, "Slice depth out of range");
+
+	if (b->slice_n > 0 && b->slice_depth != depth)
+		flush_slices(L, b);
+	b->slice_depth = depth;
+
+	float scale = b->layer > 0 ? fabsf(b->stack[b->layer - 1].s) : 1.0f;
+	struct slice_item item = {
+		.prim = { .sprite = id },
+		.matid = 0,
+		.count = count,
+		.rise = rise * scale,
+	};
+	return slice_push(L, b, &item);
+}
+
+static struct draw_primitive *
 batch_add_stream(lua_State *L, struct batch *b, int *count) {
-	int n = b->n;
 	size_t sz = 0;
 	const char * data = luaL_checklstring(L, 2, &sz);
 	if (sz == 0)
@@ -93,6 +205,8 @@ batch_add_stream(lua_State *L, struct batch *b, int *count) {
 	*count = sz / 2 / sizeof(struct draw_primitive);
 	if (*count * 2 * sizeof(struct draw_primitive) != sz)
 		luaL_error(L, "Invalid stream size (%d)", sz);
+	flush_slices(L, b);
+	int n = b->n;
 	struct draw_primitive * p = batch_reserve(b->b, n + 2 * *count);
 	if (p == NULL) {
 		luaL_error(L, "batch_add_stream : Out of memory n = %d count = %d", n, *count);
@@ -113,7 +227,11 @@ lbatch_add(lua_State *L) {
 	case LUA_TNUMBER:
 		p = batch_add_sprite(L, b);
 		break;
+	case LUA_TTABLE:
+		p = batch_add_slices(L, b);
+		break;
 	case LUA_TUSERDATA:
+		flush_slices(L, b);
 		p = batch_add_material(L, b);
 		break;
 	case LUA_TSTRING:
@@ -140,19 +258,9 @@ lbatch_add(lua_State *L) {
 static int
 lbatch_ptr(lua_State *L) {
 	struct render_command_buffer *cb = luaL_checkudata(L, 1,  "SOLUNA_BATCH");
+	flush_slices(L, &cb->b);
 	lua_pushlightuserdata(L, cb);
 	return 1;
-}
-
-static inline lua_Number
-current_depth(struct batch *b) {
-	return b->depth_n > 0 ? b->depth[b->depth_n-1] : 0;
-}
-
-static inline void
-write_depth(struct draw_primitive *p, float depth) {
-	p->sprite = BATCH_CMD_DEPTH;
-	memcpy(&p->x, &depth, sizeof(depth));
 }
 
 static void
@@ -289,15 +397,24 @@ lbatch_depth(lua_State *L) {
 		// close depth
 		if (b->depth_n <= 0)
 			return luaL_error(L, "none depth to close");
-		--b->depth_n;
+		lua_Number next = b->depth_n > 1 ? b->depth[b->depth_n - 2] : 0;
+		if (next != last) {
+			flush_slices(L, b);
+			--b->depth_n;
+			batch_depth(L, b, next);
+		} else {
+			--b->depth_n;
+		}
 	} else {
 		lua_Number depth = luaL_checknumber(L, 2);
 		if (!(depth >= 0 && depth <= 1))
 			return luaL_error(L, "Invalid depth %f", (double)depth);
+		if (depth != last)
+			flush_slices(L, b);
 		depth_push(L, b, depth);
+		if (depth != last)
+			batch_depth(L, b, depth);
 	}
-	if (current_depth(b) != last)
-		batch_depth(L, b, current_depth(b));
 	return 0;
 }
 
@@ -328,9 +445,11 @@ lbatch_pass(lua_State *L) {
 	struct render_command_buffer *cb = luaL_checkudata(L, 1,  "SOLUNA_BATCH");
 	if (cb->command_n >= cb->command_cap)
 		return luaL_error(L, "Too many command %d/%d", cb->command_n, cb->command_cap);
+	int pass_id = luaL_checkinteger(L, 2);
+	flush_slices(L, &cb->b);
 	int n = cb->command_n;
 	struct render_command *c = &cb->command[n];
-	c->pass_id = luaL_checkinteger(L, 2);
+	c->pass_id = pass_id;
 	c->batch_start = cb->b.n;
 	++cb->command_n;
 	lua_Number depth = current_depth(&cb->b);
@@ -342,7 +461,7 @@ lbatch_pass(lua_State *L) {
 int
 lrender_batch(lua_State *L) {
 	int size = luaL_checkinteger(L, 1);
-	struct render_command_buffer *cb = (struct render_command_buffer *)lua_newuserdatauv(L, sizeof(*cb) + (size-1)*sizeof(cb->command[0]), 2);
+	struct render_command_buffer *cb = (struct render_command_buffer *)lua_newuserdatauv(L, sizeof(*cb) + (size-1)*sizeof(cb->command[0]), 3);
 	cb->command_n = 0;
 	cb->command_cap = size;
 	struct batch *b = &cb->b;
@@ -356,6 +475,11 @@ lrender_batch(lua_State *L) {
 	b->depth_n = 0;
 	b->depth_cap = 0;
 	b->depth = NULL;
+	b->slice_n = 0;
+	b->slice_cap = 0;
+	b->slice_max = 0;
+	b->slice_depth = 0;
+	b->slices = NULL;
 	sprite_transform_identity(&b->trans);
 		
 	if (luaL_newmetatable(L, "SOLUNA_BATCH")) {

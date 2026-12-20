@@ -34,13 +34,16 @@ local function add_list(desc)
 			sprite[id] = item
 			b[item.name] = id
 		else
-			local pack = {}
+			local pack = table.create(n, item.slices and 1 or 0)
 			b[item.name] = pack
 			for i = 1, n do
 				local s = item[i]
 				local id = sprite_bank:add(s.cw, s.ch, s.x, s.y, flags)
 				sprite[id] = s
 				pack[i] = id
+			end
+			if item.slices then
+				pack.slices = item.slices
 			end
 		end
 	end

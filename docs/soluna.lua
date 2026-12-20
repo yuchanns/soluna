@@ -1,8 +1,13 @@
 ---@meta
 
----单个 sprite id 或动画帧 id 列表
----Single sprite id or animation frame id list.
----@alias Sprite integer|integer[]
+---切片精灵（`sprites.dl` 中配合 `number` 使用 `slices` 生成；`true` 每片上移 1 像素，填数值指定距离；开启 `depth` 时默认材质从上往下画，适合最近邻采样与不透明或二值透明图），可直接传入 `batch:add`
+---Sliced sprite (declared with `number` and `slices` in `sprites.dl`; `true` rises 1 px per slice, or a number sets the distance; draws top down with default material when `depth` is enabled, for nearest sampling and opaque/cutout art), accepted by `batch:add`.
+---@class SpriteSlices : integer[]
+---@field slices number 每片向上偏移的像素 / Vertical pixel offset per slice
+
+---单个 sprite id、动画帧 id 列表或切片精灵
+---Single sprite id, animation frame id list, or sliced sprite.
+---@alias Sprite integer|integer[]|SpriteSlices
 
 ---sprite bundle 名称到 id 的映射
 ---Sprite bundle name-to-id mapping.

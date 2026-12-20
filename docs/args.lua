@@ -2,16 +2,16 @@
 
 ---可提交给 batch 的绘制对象
 ---Drawable object accepted by `Batch:add`.
----@alias soluna.Drawable integer|string|userdata
+---@alias soluna.Drawable integer|string|userdata|SpriteSlices
 
 ---绘制批次
 ---Render batch object.
 ---@class Batch
 local batch = {}
 
----向批次添加 sprite、material 对象或 packed stream
----Adds a sprite id, material userdata, or packed command stream.
----@param sprite soluna.Drawable sprite ID、material userdata 或 packed string / Sprite id, material userdata, or packed string
+---向批次添加 sprite、切片精灵、material 对象或 packed stream
+---Adds a sprite id, sliced sprite, material userdata, or packed command stream.
+---@param sprite soluna.Drawable sprite ID、切片精灵、material userdata 或 packed string / Sprite id, sliced sprite, material userdata, or packed string
 ---@param x? number X 坐标，默认 0 / X position, default 0
 ---@param y? number Y 坐标，默认 0 / Y position, default 0
 function batch:add(sprite, x, y)

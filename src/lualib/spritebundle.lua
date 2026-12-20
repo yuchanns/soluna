@@ -54,6 +54,12 @@ local function crop(item, filecache)
 		error("No file : " .. item.filename)
 	end
 	local number = item.number
+	if item.slices == true then
+		item.slices = 1
+	end
+	if item.slices then
+		assert(number, "slices requires number")
+	end
 	if number then
 		-- multi sprites
 		local cw, ch = unpack_size(assert(item.size))
