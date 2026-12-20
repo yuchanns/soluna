@@ -3,8 +3,6 @@
 
 #include "material_util.h"
 
-static int depth_enable = 0;
-
 void
 util_ref_object(lua_State *L, void *ptr, int uv_index, const char *key, const char *luatype, int direct) {
 	if (lua_getfield(L, 1, key) != LUA_TUSERDATA)
@@ -49,8 +47,9 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 		fprintf(stderr, "Failed to create shader for %s!\n", what);
 	}
 	desc->shader = shd;
-	if (depth_enable) {
-		desc->depth.pixel_format = SG_PIXELFORMAT_DEPTH;
+	sg_pixel_format depth_format = sg_query_desc().environment.defaults.depth_format;
+	if (depth_format != SG_PIXELFORMAT_NONE) {
+		desc->depth.pixel_format = depth_format;
 	} else {
 		// 2d pipeline doesn't need depth
 		desc->depth = (sg_depth_state) {
@@ -82,14 +81,9 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 	return pip;
 }
 
-void
-util_set_depth(int enable) {
-	depth_enable = enable ? 1 : 0;
-}
-
 int
 util_depth(void) {
-	return depth_enable;
+	return sg_query_desc().environment.defaults.depth_format != SG_PIXELFORMAT_NONE;
 }
 
 void

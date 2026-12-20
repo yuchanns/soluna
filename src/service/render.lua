@@ -57,7 +57,7 @@ local function create_materials(ctx)
 		state_id = next_id
 		assert(state_id < MATERIAL_EXTLUA_BASE)
 		render_state.set_id(state_id)
-		materials[state_id] = { cobj = render_state.new() }
+		materials[state_id] = { cobj = render_state }
 	end
 	if setting.extlua_material then
 		local list = setting.extlua_material
@@ -404,7 +404,6 @@ local function render_init(arg)
 		storage = render.view { storage = sr_buffer },
 	}
 
-	render.set_depth(setting.depth)
 	local mgr = drawmgr.new(arg.bank_ptr, setting.draw_instance)
 	local sprite_sampler = setting.sprite_sampler
 	sprite_sampler.label = sprite_sampler.label or "texquad-sampler"

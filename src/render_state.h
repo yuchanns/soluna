@@ -3,8 +3,16 @@
 
 #include "batch.h"
 
-int render_state_id(void);
-void render_state_write_depth(struct draw_primitive *p, float depth);
-void render_state_write_material(struct draw_primitive *p, int matid);
+enum render_state_cmd {
+	RENDER_STATE_DEPTH = 1,
+	RENDER_STATE_MATERIAL = 2,
+};
+
+union render_state_value {
+	float depth;
+	int material;
+};
+
+void render_state_write(struct draw_primitive *p, enum render_state_cmd cmd, union render_state_value v);
 
 #endif

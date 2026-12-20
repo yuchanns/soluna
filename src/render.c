@@ -13,7 +13,6 @@
 #include "batch.h"
 #include "spritemgr.h"
 #include "transient.h"
-#include "material_util.h"
 
 struct buffer {
 	sg_buffer handle;
@@ -658,12 +657,6 @@ lmax_color_attachments(lua_State *L) {
 	return 1;
 }
 
-static int
-lset_depth(lua_State *L) {
-	util_set_depth(lua_toboolean(L, 1));
-	return 0;
-}
-
 int lbindings_new(lua_State *L);
 int lview_new(lua_State *L);
 int ltexture_view_new(lua_State *L);
@@ -680,7 +673,6 @@ luaopen_render(lua_State *L) {
 		{ "srbuffer", lsrbuffer },
 		{ "buffer_size", lbuffer_size },
 		{ "max_color_attachments", lmax_color_attachments },
-		{ "set_depth", lset_depth },
 		{ "bindings", lbindings_new },
 		{ "view", lview_new },
 		{ "transient_buffer", ltransient_buffer },

@@ -24,7 +24,7 @@ local function rgba(color)
 end
 
 local function create_canvas(width, height)
-	local pixels = {}
+	local pixels = table.create(width * height)
 	local clear = rgba(0)
 	for i = 1, width * height do
 		pixels[i] = clear
@@ -86,6 +86,8 @@ local nodepth = assert(soluna.material_id "nodepth")
 local rt_pass, rt_color, rt_mask = soluna.target {
 	width = 360, height = 320, colors = 2, color0 = 0x182230, color1 = 0x101820, depth = 0,
 }
+local near_param = { color = WHITE }
+local far_param = { color = 0xffffb060 }
 local screen_w = args.width
 local screen_h = args.height
 
@@ -96,12 +98,15 @@ end
 
 function callback.frame(count)
 	local theta = math.sin(count * 0.021 + 0.6) * 1.15
+	local s, c = math.sin(theta), math.cos(theta)
+	near_param.sin_angle, near_param.cos_angle = s, c
+	far_param.sin_angle, far_param.cos_angle = -s, c
 	-- near card is drawn first and stays in front via batch:depth; one pass writes color + mask
 	batch:pass(rt_pass)
 	batch:depth(0.7)
-	batch:add(matpq.sprite(card, { sin_angle = math.sin(theta), cos_angle = math.cos(theta), color = WHITE }), 150, 160)
+	batch:add(matpq.sprite(card, near_param), 150, 160)
 	batch:depth(0.3)
-	batch:add(matpq.sprite(card, { sin_angle = math.sin(-theta), cos_angle = math.cos(-theta), color = 0xffffb060 }), 210, 160)
+	batch:add(matpq.sprite(card, far_param), 210, 160)
 	batch:pass(1)
 	local x = (screen_w - 744) // 2
 	local y = (screen_h - 320) // 2

@@ -282,37 +282,32 @@ lbatch_pass(lua_State *L) {
 	return 0;
 }
 
+static void
+batch_write_state(lua_State *L, struct batch *b, enum render_state_cmd cmd, union render_state_value v, const char *what) {
+	struct draw_primitive *p = batch_reserve(b->b, b->n + 2);
+	if (p == NULL)
+		luaL_error(L, "%s : Out of memory, n = %d", what, b->n);
+	render_state_write(p + b->n, cmd, v);
+	b->n += 2;
+}
+
 static int
 lbatch_depth(lua_State *L) {
 	struct render_command_buffer *cb = luaL_checkudata(L, 1, "SOLUNA_BATCH");
-	if (render_state_id() <= 0)
-		return luaL_error(L, "Render state is not initialized");
 	lua_Number d = luaL_optnumber(L, 2, 0.0);
 	if (!(d >= 0.0 && d <= 1.0))
 		return luaL_error(L, "Depth out of range [0, 1]");
-	struct batch *b = &cb->b;
-	struct draw_primitive *p = batch_reserve(b->b, b->n + 2);
-	if (p == NULL)
-		return luaL_error(L, "batch_depth : Out of memory, n = %d", b->n);
-	render_state_write_depth(p + b->n, (float)d);
-	b->n += 2;
+	batch_write_state(L, &cb->b, RENDER_STATE_DEPTH, (union render_state_value){ .depth = (float)d }, "batch_depth");
 	return 0;
 }
 
 static int
 lbatch_material(lua_State *L) {
 	struct render_command_buffer *cb = luaL_checkudata(L, 1, "SOLUNA_BATCH");
-	if (render_state_id() <= 0)
-		return luaL_error(L, "Render state is not initialized");
 	lua_Integer id = luaL_optinteger(L, 2, 0);
 	if (id < 0 || id > INT_MAX)
 		return luaL_error(L, "Invalid material id");
-	struct batch *b = &cb->b;
-	struct draw_primitive *p = batch_reserve(b->b, b->n + 2);
-	if (p == NULL)
-		return luaL_error(L, "batch_material : Out of memory, n = %d", b->n);
-	render_state_write_material(p + b->n, (int)id);
-	b->n += 2;
+	batch_write_state(L, &cb->b, RENDER_STATE_MATERIAL, (union render_state_value){ .material = (int)id }, "batch_material");
 	return 0;
 }
 

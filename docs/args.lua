@@ -56,8 +56,8 @@ end
 function batch:depth(z)
 end
 
----切换当前通道后续 `batch:add(sprite, ...)` 使用的默认材质 id（不传或 0 恢复内置默认材质）。每次切换通道重置为 0。
----Switches the default material id used by subsequent `batch:add(sprite, ...)` calls in the current pass (omit or 0 to restore default). Resets to 0 on pass switch.
+---切换当前通道后续 `batch:add(sprite, ...)` 使用的默认材质 id（不传或 0 恢复内置默认材质，或传接受普通精灵的已注册外部材质 id；非零内置材质不可用）。每次切换通道重置为 0。
+---Switches the default material id for subsequent `batch:add(sprite, ...)` calls in the current pass (omit or 0 to restore built-in default, or pass a registered external material id that accepts plain sprites; non-zero built-in materials are not valid). Resets to 0 on pass switch.
 ---@param id? integer
 function batch:material(id)
 end

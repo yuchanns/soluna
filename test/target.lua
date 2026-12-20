@@ -4,9 +4,10 @@ local matquad = require "soluna.material.quad"
 soluna.set_window_title "soluna render target sample"
 
 local function checker(n, size, a, b)
-	local t = {}
-	for y = 0, n * size - 1 do
-		for x = 0, n * size - 1 do
+	local dim = n * size
+	local t = table.create(dim * dim)
+	for y = 0, dim - 1 do
+		for x = 0, dim - 1 do
 			t[#t + 1] = (x // size + y // size) % 2 == 0 and a or b
 		end
 	end
@@ -14,7 +15,7 @@ local function checker(n, size, a, b)
 end
 
 local function frame(size, border, color)
-	local t = {}
+	local t = table.create(size * size)
 	for y = 0, size - 1 do
 		for x = 0, size - 1 do
 			local edge = x < border or x >= size - border or y < border or y >= size - border
