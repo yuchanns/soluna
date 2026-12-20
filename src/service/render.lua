@@ -1,6 +1,5 @@
 local ltask = require "ltask"
 local render = require "soluna.render"
-local render_state = require "soluna.render.state"
 local image = require "soluna.image"
 local embedsource = require "soluna.embedsource"
 local drawmgr = require "soluna.drawmgr"
@@ -20,6 +19,7 @@ local function create_texture_view (img, width, height)
 	}
 end
 
+local MATERIAL_BUILTIN_BASE <const> = 16
 local MATERIAL_EXTLUA_BASE <const> = 256
 
 local function create_materials(ctx)
@@ -44,20 +44,25 @@ local function create_materials(ctx)
 		materials[id] = material
 	end
 
-	local state_id
+	for id, ctrl in pairs(render.batch_controls()) do
+		assert(id >= 1 and id < MATERIAL_BUILTIN_BASE)
+		materials[id] = { cobj = ctrl }
+	end
 	do
-		local next_id = 0
-		for _, name in ipairs(embedsource.material) do
-			local id = next_id
-			assert(id < MATERIAL_EXTLUA_BASE)
-			next_id = id + 1
+		local next_id = MATERIAL_BUILTIN_BASE
+		for i, name in ipairs(embedsource.material) do
+			local id
+			if i == 1 then
+				assert(name == "matdefault")
+				id = 0
+			else
+				id = next_id
+				assert(id < MATERIAL_EXTLUA_BASE)
+				next_id = id + 1
+			end
 			local loader = assert(embedsource.material[name])
 			load_material(loader(), "@src/material/" .. name .. ".lua", id, name)
 		end
-		state_id = next_id
-		assert(state_id < MATERIAL_EXTLUA_BASE)
-		render_state.set_id(state_id)
-		materials[state_id] = { cobj = render_state }
 	end
 	if setting.extlua_material then
 		local list = setting.extlua_material
@@ -73,7 +78,7 @@ local function create_materials(ctx)
 			load_material(file.load(fullname), "@" .. fullname, id, name)
 		end
 	end
-	return materials, ids, state_id
+	return materials, ids
 end
 
 do
@@ -225,7 +230,6 @@ local function frame(count)
 	end
 	mgr:sortswapchain()
 	local materials = STATE.materials_cobj
-	local state_id = STATE.state_id
 	local views = STATE.views
 	local from
 	while true do
@@ -241,7 +245,7 @@ local function frame(count)
 				mat = default_mat
 			end
 			local next_mat = materials[mat]:submit(ptr, n)
-			if mat == state_id and next_mat ~= nil then
+			if mat > 0 and mat < MATERIAL_BUILTIN_BASE and next_mat ~= nil then
 				assert((next_mat == 0 or next_mat >= MATERIAL_EXTLUA_BASE) and materials[next_mat] ~= nil, "Invalid default material id")
 				default_mat = next_mat
 			end
@@ -268,7 +272,7 @@ local function frame(count)
 			end
 			local mat = materials[mat_id]
 			local next_mat = mat:draw(ptr, n, tex and views[tex+1] or views[mat], pass)
-			if mat_id == state_id and next_mat ~= nil then
+			if mat_id > 0 and mat_id < MATERIAL_BUILTIN_BASE and next_mat ~= nil then
 				default_mat = next_mat
 			end
 		end
@@ -425,7 +429,7 @@ local function render_init(arg)
 	STATE.srbuffer_mem = render.srbuffer(setting.srbuffer_size)
 
 	STATE.transient_buffer = render.transient_buffer(setting.transient_buffer, setting.tmpbuffer_size)
-	STATE.materials, STATE.material_ids, STATE.state_id = create_materials {
+	STATE.materials, STATE.material_ids = create_materials {
 		state = STATE,
 		arg = arg,
 		settings = setting,

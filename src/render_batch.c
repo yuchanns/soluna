@@ -1,11 +1,32 @@
 #include <lua.h>
 #include <lauxlib.h>
+#include <assert.h>
 #include <limits.h>
 #include <string.h>
 
 #include "sprite_submit.h"
 #include "render_batch.h"
-#include "render_state.h"
+#include "render_target.h"
+
+#define BATCH_CTRL_DEPTH 1
+#define BATCH_CTRL_MATERIAL 2
+
+struct depth_payload {
+	struct draw_primitive_external header;
+	float depth;
+};
+
+struct material_payload {
+	struct draw_primitive_external header;
+	int material;
+};
+
+typedef char depth_payload_size_check[
+	(sizeof(struct depth_payload) <= sizeof(struct draw_primitive)) ? 1 : -1
+];
+typedef char material_payload_size_check[
+	(sizeof(struct material_payload) <= sizeof(struct draw_primitive)) ? 1 : -1
+];
 
 static int
 lbatch_reset(lua_State *L) {
@@ -282,13 +303,17 @@ lbatch_pass(lua_State *L) {
 	return 0;
 }
 
-static void
-batch_write_state(lua_State *L, struct batch *b, enum render_state_cmd cmd, union render_state_value v, const char *what) {
+static struct draw_primitive *
+batch_reserve_ctrl(lua_State *L, struct batch *b, int id, const char *what) {
 	struct draw_primitive *p = batch_reserve(b->b, b->n + 2);
 	if (p == NULL)
 		luaL_error(L, "%s : Out of memory, n = %d", what, b->n);
-	render_state_write(p + b->n, cmd, v);
+	p += b->n;
+	memset(p, 0, sizeof(*p) * 2);
+	p[0].sprite = -id;
+	((struct draw_primitive_external *)(p + 1))->sprite = -1;
 	b->n += 2;
+	return p + 1;
 }
 
 static int
@@ -297,7 +322,8 @@ lbatch_depth(lua_State *L) {
 	lua_Number d = luaL_optnumber(L, 2, 0.0);
 	if (!(d >= 0.0 && d <= 1.0))
 		return luaL_error(L, "Depth out of range [0, 1]");
-	batch_write_state(L, &cb->b, RENDER_STATE_DEPTH, (union render_state_value){ .depth = (float)d }, "batch_depth");
+	struct depth_payload *p = (struct depth_payload *)batch_reserve_ctrl(L, &cb->b, BATCH_CTRL_DEPTH, "batch_depth");
+	p->depth = (float)d;
 	return 0;
 }
 
@@ -307,8 +333,64 @@ lbatch_material(lua_State *L) {
 	lua_Integer id = luaL_optinteger(L, 2, 0);
 	if (id < 0 || id > INT_MAX)
 		return luaL_error(L, "Invalid material id");
-	batch_write_state(L, &cb->b, RENDER_STATE_MATERIAL, (union render_state_value){ .material = (int)id }, "batch_material");
+	struct material_payload *p = (struct material_payload *)batch_reserve_ctrl(L, &cb->b, BATCH_CTRL_MATERIAL, "batch_material");
+	p->material = (int)id;
 	return 0;
+}
+
+static int
+lctrl_noop(lua_State *L) {
+	return 0;
+}
+
+static int
+lctrl_depth_draw(lua_State *L) {
+	struct draw_primitive *prim = lua_touserdata(L, 2);
+	int prim_n = luaL_checkinteger(L, 3);
+	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
+	if (prim_n > 0 && rt != NULL) {
+		struct draw_primitive *pos = &prim[(prim_n - 1) * 2];
+		assert(pos->sprite == -BATCH_CTRL_DEPTH);
+		struct depth_payload *p = (struct depth_payload *)(pos + 1);
+		rt->depth = p->depth;
+	}
+	return 0;
+}
+
+static int
+lctrl_material(lua_State *L) {
+	struct draw_primitive *prim = lua_touserdata(L, 2);
+	int prim_n = luaL_checkinteger(L, 3);
+	if (prim_n <= 0)
+		return 0;
+	struct draw_primitive *pos = &prim[(prim_n - 1) * 2];
+	assert(pos->sprite == -BATCH_CTRL_MATERIAL);
+	struct material_payload *p = (struct material_payload *)(pos + 1);
+	lua_pushinteger(L, p->material);
+	return 1;
+}
+
+int
+lrender_batch_controls(lua_State *L) {
+	lua_createtable(L, 2, 0);
+	luaL_Reg depth[] = {
+		{ "reset", lctrl_noop },
+		{ "submit", lctrl_noop },
+		{ "draw", lctrl_depth_draw },
+		{ NULL, NULL },
+	};
+	luaL_newlib(L, depth);
+	lua_rawseti(L, -2, BATCH_CTRL_DEPTH);
+
+	luaL_Reg material[] = {
+		{ "reset", lctrl_noop },
+		{ "submit", lctrl_material },
+		{ "draw", lctrl_material },
+		{ NULL, NULL },
+	};
+	luaL_newlib(L, material);
+	lua_rawseti(L, -2, BATCH_CTRL_MATERIAL);
+	return 1;
 }
 
 int
