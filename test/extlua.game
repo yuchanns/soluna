@@ -1,5 +1,6 @@
 entry : extlua.lua
+depth : true
 extlua_entry : extlua_init
 extlua_preload : sample
-extlua_material : perspective_quad
+extlua_material : { perspective_quad nodepth }
 extlua_material_path : extlua/material/?.lua

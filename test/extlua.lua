@@ -69,24 +69,23 @@ local function make_card_sprite()
 	end
 
 	soluna.preload {
-		filename = "@extlua_perspective_card",
-		content = canvas.to_content(),
-		w = CARD_W,
-		h = CARD_H,
+		{ filename = "@extlua_perspective_card", content = canvas.to_content(), w = CARD_W, h = CARD_H },
+		{ filename = "@extlua_marker", content = string.rep(rgba(0xffff7840), 32 * 32), w = 32, h = 32 },
 	}
 
 	return soluna.load_sprites {
-		{
-			name = "card",
-			filename = "@extlua_perspective_card",
-			x = -0.5,
-			y = -0.5,
-		},
+		{ name = "card", filename = "@extlua_perspective_card", x = -0.5, y = -0.5 },
+		{ name = "marker", filename = "@extlua_marker" },
 	}
 end
 
 local sprites = make_card_sprite()
 local card = assert(sprites.card)
+local marker = assert(sprites.marker)
+local nodepth = assert(soluna.material_id "nodepth")
+local rt_pass, rt_color, rt_mask = soluna.target {
+	width = 360, height = 320, colors = 2, color0 = 0x182230, color1 = 0x101820, depth = 0,
+}
 local screen_w = args.width
 local screen_h = args.height
 
@@ -96,12 +95,25 @@ function callback.window_resize(w, h)
 end
 
 function callback.frame(count)
-	local theta = math.sin(count * 0.021) * 1.15
-	batch:add(matpq.sprite(card, {
-		sin_angle = math.sin(theta),
-		cos_angle = math.cos(theta),
-		color = WHITE,
-	}), screen_w * 0.5, screen_h * 0.5)
+	local theta = math.sin(count * 0.021 + 0.6) * 1.15
+	-- near card is drawn first and stays in front via batch:depth; one pass writes color + mask
+	batch:pass(rt_pass)
+	batch:depth(0.7)
+	batch:add(matpq.sprite(card, { sin_angle = math.sin(theta), cos_angle = math.cos(theta), color = WHITE }), 150, 160)
+	batch:depth()
+	batch:depth(0.3)
+	batch:add(matpq.sprite(card, { sin_angle = math.sin(-theta), cos_angle = math.cos(-theta), color = 0xffffb060 }), 210, 160)
+	batch:depth()
+	batch:pass(1)
+	local x = (screen_w - 744) // 2
+	local y = (screen_h - 320) // 2
+	batch:depth(0.5)
+	batch:add(rt_color, x, y)
+	batch:add(rt_mask, x + 384, y)
+	batch:depth()
+	-- left marker (default material at depth 0) is clipped behind rt_color; right marker (nodepth) stays on top
+	batch:add(marker, x + 96, y - 16)
+	batch:add(marker, x + 232, y - 16, nodepth)
 end
 
 return callback
