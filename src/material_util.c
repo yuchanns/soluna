@@ -3,6 +3,8 @@
 
 #include "material_util.h"
 
+static int depth_layers = 0;
+
 void
 util_ref_object(lua_State *L, void *ptr, int uv_index, const char *key, const char *luatype, int direct) {
 	if (lua_getfield(L, 1, key) != LUA_TUSERDATA)
@@ -51,12 +53,16 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 		fprintf(stderr, "Failed to create shader for %s!\n", what);
 	}
 	desc->shader = shd;
-	// 2d pipeline doesn't need depth
-	desc->depth = (sg_depth_state) {
-		.pixel_format = SG_PIXELFORMAT_NONE,
-		.write_enabled = false,
-		.compare = SG_COMPAREFUNC_ALWAYS,
-	};
+	if (depth_layers > 0) {
+		desc->depth.pixel_format = SG_PIXELFORMAT_DEPTH;
+	} else {
+		// 2d pipeline doesn't need depth
+		desc->depth = (sg_depth_state) {
+			.pixel_format = SG_PIXELFORMAT_NONE,
+			.write_enabled = false,
+			.compare = SG_COMPAREFUNC_ALWAYS,
+		};
+	}
 	if (desc->primitive_type == 0) {
 		desc->primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
 	}
@@ -78,6 +84,16 @@ util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const cha
 		fprintf(stderr, "failed to create pipeline %s\n", what);
 	}
 	return pip;
+}
+
+void
+util_set_depth(int layers) {
+	depth_layers = layers > 0 ? layers : 0;
+}
+
+int
+util_depth(void) {
+	return depth_layers;
 }
 
 void

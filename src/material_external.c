@@ -275,12 +275,19 @@ init_pipeline(lua_State *L, struct material_external *m, int material_index, int
 	if (pipeline.pipeline_desc != NULL) {
 		pipeline.pipeline_desc(&desc);
 	}
+	int uses_depth = desc.depth.write_enabled
+		|| (desc.depth.compare != _SG_COMPAREFUNC_DEFAULT && desc.depth.compare != SG_COMPAREFUNC_ALWAYS)
+		|| (desc.depth.pixel_format != _SG_PIXELFORMAT_DEFAULT && desc.depth.pixel_format != SG_PIXELFORMAT_NONE);
+	if (uses_depth && !util_depth()) {
+		luaL_error(L, "External material needs depth in settings");
+	}
 	const char *label = NULL;
 	if (lua_getfield(L, material_index, "label") == LUA_TSTRING) {
 		label = lua_tostring(L, -1);
 	}
 	lua_pop(L, 1);
-	int blend = optboolean_field(L, material_index, "blend", 1);
+	int can_blend = desc.color_count <= 1 && !desc.colors[0].blend.enabled;
+	int blend = optboolean_field(L, material_index, "blend", can_blend) && can_blend;
 	m->pip = util_make_pipeline(&desc, shader.shader_desc, label != NULL ? label : "external-material-pipeline", blend);
 	m->premultiplied = m->pip;
 	if (blend) {

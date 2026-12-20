@@ -13,6 +13,8 @@ void util_submit_material(lua_State *L, int batch_n, void *mat, util_submit_func
 
 typedef const sg_shader_desc* (*util_shader_desc_func)(sg_backend backend);
 sg_pipeline util_make_pipeline(sg_pipeline_desc *desc, util_shader_desc_func func, const char *what, int blend);
+void util_set_depth(int enable);
+int util_depth(void);
 void util_transient_buffer_append(lua_State *L, struct transient_buffer *tb, sg_buffer buffer, const void *ptr, size_t sz, size_t from);
 
 #endif

@@ -3,7 +3,7 @@ local source = require "soluna.embedsource"
 local lfs = require "soluna.lfs"
 local file = require "soluna.file"
 
-global type, error, pairs, assert, tonumber, print
+global type, error, pairs, assert, tonumber, print, math
 
 local S = {}
 
@@ -80,6 +80,12 @@ function S.init(args, change_root)
 			end
 			patch(default_settings, k,v)
 		end
+	end
+	local depth = default_settings.depth
+	if depth == true then
+		default_settings.depth = 256
+	elseif depth then
+		assert(math.type(depth) == "integer" and depth > 0, "Invalid depth")
 	end
 	return default_settings
 end

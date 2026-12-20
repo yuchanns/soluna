@@ -19,6 +19,7 @@ local material = {
 		sr_buffer = ctx.sr_buffer,
 		sprite_bank = ctx.bank_ptr,
 		transient_buffer = ctx.transient_buffer,
+		depth = ctx.settings.depth ~= false,
 	}
 }
 

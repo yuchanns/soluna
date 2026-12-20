@@ -27,6 +27,7 @@ struct material_default {
 	sg_pipeline pip;
 	sg_pipeline premultiplied;
 	sg_pipeline noalpha;
+	int depth;
 	sg_buffer inst;
 	int submit_n;
 	struct transient_buffer *tb;
@@ -90,6 +91,7 @@ lmaterial_default_draw_(lua_State *L, int ex) {
 	uniform.texsize[1] = tv->inv_height;
 	struct render_target *rt = (struct render_target *)lua_touserdata(L, 5);
 	memcpy(uniform.framesize, rt->framesize, sizeof(uniform.framesize));
+	uniform.depth = 0;
 
 	int sprite_index = prim->sprite - 1;
 	if (sprite_index < 0) {
@@ -140,7 +142,13 @@ init_pipeline(struct material_default *p) {
 			[ATTR_texquad_v].format = SG_VERTEXFORMAT_UINT,
         },
 	};
-	p->pip = util_make_pipeline(&desc, texquad_shader_desc, "default-pipeline", 1);
+	util_shader_desc_func shader = texquad_shader_desc;
+	if (p->depth) {
+		desc.depth.write_enabled = true;
+		desc.depth.compare = SG_COMPAREFUNC_GREATER_EQUAL;
+		shader = texquad_depth_shader_desc;
+	}
+	p->pip = util_make_pipeline(&desc, shader, "default-pipeline", 1);
 	desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
 	p->premultiplied = sg_make_pipeline(&desc);
 	desc.colors[0].blend.enabled = false;
@@ -160,6 +168,10 @@ lnew_material_default(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	struct material_default *m = (struct material_default *)lua_newuserdatauv(L, sizeof(*m), 4);
 	m->submit_n = 0;
+	m->depth = lua_getfield(L, 1, "depth") == LUA_TBOOLEAN && lua_toboolean(L, -1);
+	lua_pop(L, 1);
+	if (m->depth && !util_depth())
+		return luaL_error(L, "Default material needs depth in settings");
 	init_pipeline(m);
 	util_ref_object(L, &m->inst, 1, "inst_buffer", "SOKOL_BUFFER", 0);
 	util_ref_object(L, &m->bind, 2, "bindings", "SOKOL_BINDINGS", 1);
