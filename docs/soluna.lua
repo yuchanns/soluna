@@ -199,14 +199,8 @@ end
 ---@field scale? number 缩放倍率（需 > 0），默认 1 / Scale factor (> 0), default 1
 ---@field rot? number 旋转弧度，默认 0 / Rotation in radians, default 0
 
----`soluna.transform` 参数
----Descriptor for `soluna.transform`.
----```lua
----soluna.transform {
----	material = soluna.material.nodepth,
----	{ match = "depth", material = false },
----}
----```
+---`soluna.transform` 参数；外层表为首条规则，`[1], [2], ...` 可追加其他源材质规则。
+---Descriptor for `soluna.transform`; outer table is the first rule, and `[1], [2], ...` add rules for other source materials.
 ---@class soluna.TransformDesc : soluna.TransformRule
 ---@field [integer] soluna.TransformRule
 
