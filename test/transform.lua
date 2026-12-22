@@ -149,7 +149,7 @@ function callback.frame(count)
 	local prev_e = prev_s
 	local island_s, island_e, props_s, props_e
 	for z = max_z, 0, -1 do
-		local layer_s = batch:mark()
+		local layer_s = prev_e
 		batch:depth((z + 1) * step)
 		local cur_s = batch:mark()
 		batch:transform(prev_s, prev_e, step_rule)
