@@ -191,7 +191,7 @@ end
 ---`soluna.transform` 规则表
 ---Rule descriptor for `soluna.transform`.
 ---@class soluna.TransformRule
----@field from? integer|"depth" 源材质 ID（`soluna.material.<name>`，`0` 或不传为默认材质，`"depth"` 为深度控制）/ Source material ID (`soluna.material.<name>`, `0` or nil for default, `"depth"` for depth control)
+---@field match? integer|"depth" 匹配的材质 ID（`soluna.material.<name>`，`0` 或不传为默认材质，`"depth"` 为深度控制）/ Matched material ID (`soluna.material.<name>`, `0` or nil for default, `"depth"` for depth control)
 ---@field map? table<integer, integer> sprite id 映射表；未命中或值为 `0` 跳过，不传则保留全部 / Sprite id map; missing or `0` entries are skipped, omit to keep all
 ---@field material? integer|false 目标材质 ID（`soluna.material.<name>`，`0` 为默认材质，不传保持原材质，`false` 跳过）/ Target material ID (`soluna.material.<name>`, `0` for default, nil to keep, `false` to skip)
 ---@field x? number X 平移，默认 0 / X translation, default 0
@@ -199,8 +199,14 @@ end
 ---@field scale? number 缩放倍率（需 > 0），默认 1 / Scale factor (> 0), default 1
 ---@field rot? number 旋转弧度，默认 0 / Rotation in radians, default 0
 
----`soluna.transform` 参数；外层表为首条规则，`[1], [2], ...` 可追加其他源材质规则。
----Descriptor for `soluna.transform`; outer table is the first rule, and `[1], [2], ...` add rules for other source materials.
+---`soluna.transform` 参数
+---Descriptor for `soluna.transform`.
+---```lua
+---soluna.transform {
+---	material = soluna.material.nodepth,
+---	{ match = "depth", material = false },
+---}
+---```
 ---@class soluna.TransformDesc : soluna.TransformRule
 ---@field [integer] soluna.TransformRule
 
@@ -222,12 +228,12 @@ local Transform = {}
 function Transform:set(scale, rot, x, y)
 end
 
----更新目标材质（单参数改首条规则；双参数按 `from` 选规则）。`0` 为默认材质，`nil` 保持原材质，`false` 跳过。
----Updates the target material (1 arg updates rule 1; 2 args select by `from`). `0` for default, `nil` to keep, `false` to skip.
+---更新目标材质（单参数改首条规则；双参数按 `match` 选规则）。`0` 为默认材质，`nil` 保持原材质，`false` 跳过。
+---Updates the target material (1 arg updates rule 1; 2 args select by `match`). `0` for default, `nil` to keep, `false` to skip.
 ---@overload fun(self: soluna.Transform, mat?: integer|false)
----@param from integer|"depth"|nil 源材质 ID 或 `"depth"` / Source material ID or `"depth"`
+---@param match integer|"depth"|nil 匹配的材质 ID 或 `"depth"` / Matched material ID or `"depth"`
 ---@param mat? integer|false 目标材质或 `false` 跳过 / Target material or `false` to skip
-function Transform:material(from, mat)
+function Transform:material(match, mat)
 end
 
 ---按名称映射的材质高位掩码表，与 sprite id 按位或使用（`sprite | soluna.material.<name>`）。

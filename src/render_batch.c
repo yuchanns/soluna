@@ -34,7 +34,7 @@ struct sprite_map {
 
 struct batch_transform {
 	struct transform trans;
-	int from;		// 0 : default, 1..MATERIAL_BUILDIN-1 : ctrl, >= MATERIAL_BUILDIN : matid
+	int match;		// 0 : default, 1..MATERIAL_BUILDIN-1 : ctrl, >= MATERIAL_BUILDIN : matid
 	int material;	// -2 : skip, -1 : keep, 0 : default, >= MATERIAL_BUILDIN : matid
 	int map_n;		// < 0 : no map, >= 0 : sorted pair count
 	int flags;
@@ -403,14 +403,14 @@ parse_material(lua_State *L, int idx) {
 }
 
 static int
-parse_from(lua_State *L, int idx) {
+parse_match(lua_State *L, int idx) {
 	if (lua_isnoneornil(L, idx))
 		return 0;
 	if (lua_type(L, idx) == LUA_TSTRING) {
 		const char *s = lua_tostring(L, idx);
 		if (strcmp(s, "depth") == 0)
 			return BATCH_CTRL_DEPTH;
-		return luaL_error(L, "Unknown transform source %s", s);
+		return luaL_error(L, "Unknown transform match %s", s);
 	}
 	return parse_material(L, idx);
 }
@@ -432,17 +432,17 @@ update_flags(struct batch_transform *tr, int spatial) {
 	int f = 0;
 	if (tr->material == TRANSFORM_SKIP)
 		f |= TF_SKIP;
-	if (tr->from > 0 && tr->from < MATERIAL_BUILDIN) {
+	if (tr->match > 0 && tr->match < MATERIAL_BUILDIN) {
 		tr->flags = f | TF_CTRL;
 		return;
 	}
-	if (tr->from >= MATERIAL_BUILDIN)
+	if (tr->match >= MATERIAL_BUILDIN)
 		f |= TF_EXT;
 	if (spatial)
 		f |= TF_SPATIAL;
 	if (tr->map_n >= 0)
 		f |= TF_MAP;
-	if (tr->material >= 0 && tr->material != tr->from)
+	if (tr->material >= 0 && tr->material != tr->match)
 		f |= TF_REMAT;
 	tr->flags = f;
 }
@@ -519,16 +519,16 @@ ltransform_material(lua_State *L) {
 	if (lua_gettop(L) <= 2) {
 		target = parse_target(L, 2);
 	} else {
-		int from = parse_from(L, 2);
+		int match = parse_match(L, 2);
 		tr = NULL;
 		for (int i = 0; i < set->n; i++) {
-			if (set->rules[i].from == from) {
+			if (set->rules[i].match == match) {
 				tr = &set->rules[i];
 				break;
 			}
 		}
 		if (tr == NULL)
-			return luaL_error(L, "Unknown transform source %d", from);
+			return luaL_error(L, "Unknown transform match %d", match);
 		target = parse_target(L, 3);
 	}
 	if ((tr->flags & TF_CTRL) && target >= 0)
@@ -537,9 +537,9 @@ ltransform_material(lua_State *L) {
 	tr->flags &= ~(TF_SKIP | TF_REMAT);
 	if (target == TRANSFORM_SKIP)
 		tr->flags |= TF_SKIP;
-	else if (target >= 0 && target != tr->from)
+	else if (target >= 0 && target != tr->match)
 		tr->flags |= TF_REMAT;
-	if (tr->from == 0)
+	if (tr->match == 0)
 		set->expand = target >= MATERIAL_BUILDIN ? 2 : 1;
 	return 0;
 }
@@ -547,8 +547,8 @@ ltransform_material(lua_State *L) {
 static void
 parse_rule(lua_State *L, int tidx, struct batch_transform *tr) {
 	luaL_checktype(L, tidx, LUA_TTABLE);
-	lua_getfield(L, tidx, "from");
-	tr->from = parse_from(L, -1);
+	lua_getfield(L, tidx, "match");
+	tr->match = parse_match(L, -1);
 	lua_pop(L, 1);
 
 	lua_getfield(L, tidx, "material");
@@ -557,7 +557,7 @@ parse_rule(lua_State *L, int tidx, struct batch_transform *tr) {
 
 	tr->map_n = -1;
 	tr->map = NULL;
-	if (tr->from > 0 && tr->from < MATERIAL_BUILDIN) {
+	if (tr->match > 0 && tr->match < MATERIAL_BUILDIN) {
 		if (tr->material >= 0)
 			luaL_error(L, "Invalid control material");
 		sprite_transform_identity(&tr->trans);
@@ -620,8 +620,8 @@ lrender_transform(lua_State *L) {
 			parse_rule(L, lua_gettop(L), &tmp[r]);
 			lua_remove(L, -2);
 			for (int prev = 0; prev < r; prev++) {
-				if (tmp[prev].from == tmp[r].from)
-					return luaL_error(L, "Duplicate transform source %d", tmp[r].from);
+				if (tmp[prev].match == tmp[r].match)
+					return luaL_error(L, "Duplicate transform match %d", tmp[r].match);
 			}
 			if (tmp[r].map_n > 0)
 				map_pairs += MAP_CACHE_SIZE + (size_t)tmp[r].map_n;
@@ -644,7 +644,7 @@ lrender_transform(lua_State *L) {
 		memcpy(set->rules, tmp, (size_t)rule_n * sizeof(struct batch_transform));
 		struct sprite_pair *tail = (struct sprite_pair *)((char *)set + head_sz);
 		for (int r = 0; r < rule_n; r++) {
-			if (set->rules[r].from == 0 && set->rules[r].material >= MATERIAL_BUILDIN)
+			if (set->rules[r].match == 0 && set->rules[r].material >= MATERIAL_BUILDIN)
 				set->expand = 2;
 			int map_n = set->rules[r].map_n;
 			if (map_n > 0) {
@@ -688,12 +688,12 @@ lrender_transform(lua_State *L) {
 static inline struct batch_transform *
 find_rule(struct batch_transform_set *set, struct batch_transform **cache, int src_mat) {
 	if (set->n == 1)
-		return set->rules[0].from == src_mat ? &set->rules[0] : NULL;
+		return set->rules[0].match == src_mat ? &set->rules[0] : NULL;
 	struct batch_transform **slot = &cache[src_mat & (RULE_CACHE_SIZE - 1)];
-	if (*slot && (*slot)->from == src_mat)
+	if (*slot && (*slot)->match == src_mat)
 		return *slot;
 	for (int i = 0; i < set->n; i++) {
-		if (set->rules[i].from == src_mat) {
+		if (set->rules[i].match == src_mat) {
 			*slot = &set->rules[i];
 			return *slot;
 		}
@@ -707,7 +707,7 @@ transform_run_(lua_State *L, const struct draw_primitive *base, int *pi, int fin
 	int i = *pi;
 	struct draw_primitive *dst = *pdst;
 	int emitted = 0;
-	int32_t expect = -tr->from;
+	int32_t expect = -tr->match;
 	int target = tr->material;
 	while (i < finish) {
 		const struct draw_primitive *p = base + i;
@@ -735,7 +735,7 @@ transform_run_(lua_State *L, const struct draw_primitive *base, int *pi, int fin
 		if (flags & TF_EXT) {
 			int32_t s = ((const struct draw_primitive_external *)&p[1])->sprite;
 			if (s < 0)
-				return luaL_error(L, "Cannot remap non-sprite material %d", tr->from);
+				return luaL_error(L, "Cannot remap non-sprite material %d", tr->match);
 			sprite_id = (uint32_t)s + 1u;
 		} else {
 			sprite_id = (uint32_t)p->material;
@@ -748,7 +748,7 @@ transform_run_(lua_State *L, const struct draw_primitive *base, int *pi, int fin
 		dst[0] = p[0];
 		if (flags & TF_SPATIAL)
 			sprite_transform_apply(dst, &tr->trans);
-		int out_mat = (flags & TF_REMAT) ? target : ((flags & TF_EXT) ? tr->from : 0);
+		int out_mat = (flags & TF_REMAT) ? target : ((flags & TF_EXT) ? tr->match : 0);
 		if (out_mat == 0) {
 			dst->material = (int32_t)sprite_id;
 			dst += 1;

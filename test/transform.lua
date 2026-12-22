@@ -106,7 +106,7 @@ local MINI_DY_ISLAND <const> = MINI_Y - (cy - (ISLAND_H - 1) * scale) * MINI_S
 local MINI_DY_PROPS <const> = MINI_Y - (cy - (ISLAND_H + 4) * scale) * MINI_S
 local mini_rule = soluna.transform {
 	material = soluna.material.nodepth,
-	{ from = "depth", material = false },
+	{ match = "depth", material = false },
 }
 local car = { spr = spr.car, x = 27.5, y = 0, r = 0 }
 local props = {
